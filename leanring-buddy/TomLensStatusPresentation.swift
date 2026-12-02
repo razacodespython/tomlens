@@ -63,9 +63,10 @@ nonisolated enum TomLensStatusPresentation {
 
     /// The registration error replaces the hold instruction so a taken
     /// shortcut is visible instead of looking like a silent success.
-    static func hotkeyStatus(registrationFailureMessage: String?) -> String {
+    static func hotkeyStatus(registrationFailureMessage: String?, mode: TomLensMode = .tutor) -> String {
         guard let registrationFailureMessage, !registrationFailureMessage.isEmpty else {
-            return readyHotkeyStatus
+            if mode == .tutor { return readyHotkeyStatus }
+            return mode.hotkeyInstruction
         }
         return registrationFailureMessage
     }

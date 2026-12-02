@@ -171,6 +171,37 @@ struct TomRelayTests {
         #expect(object["frames"] == nil)
     }
 
+    @Test func askPayloadIncludesTheCompositedWindowWhenOneIsPassed() throws {
+        let jpegData = Data([9, 8, 7])
+        let screenshotFrame = TomRelayFrame(
+            capturedAt: Date(timeIntervalSince1970: 1_795_704_100),
+            reason: TomRelayFrameReason.speech,
+            jpegData: jpegData
+        )
+        let data = try #require(TomRelayPayloadBuilder.askData(
+            from: snapshot(),
+            question: "Review this window.",
+            replyNonce: "nonce-window",
+            screenshotFrame: screenshotFrame
+        ))
+        let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(object["event"] as? String == "ask_tom")
+        #expect(object["question"] as? String == "Review this window.")
+        let frames = try #require(object["frames"] as? [[String: Any]])
+        #expect(frames.count == 1)
+        #expect(frames[0]["reason"] as? String == "speech")
+        #expect(frames[0]["base64"] as? String == jpegData.base64EncodedString())
+
+        let dropped = try #require(TomRelayPayloadBuilder.askData(
+            from: snapshot(),
+            question: "Review this window.",
+            replyNonce: "nonce-window",
+            screenshotFrame: TomRelayFrame(capturedAt: Date(), reason: "nope", jpegData: jpegData)
+        ))
+        let droppedObject = try #require(JSONSerialization.jsonObject(with: dropped) as? [String: Any])
+        #expect(droppedObject["frames"] == nil)
+    }
+
     @Test func trimDropsFramesBeforeTranscript() throws {
         let huge = Data(repeating: 0xAB, count: 2_000_000)
         let frames = (0..<3).map { index in

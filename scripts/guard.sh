@@ -243,6 +243,29 @@ forbid "updater never resets privacy grants" 'tccutil' leanring-buddy leanring-b
 forbid "updater does not send an auth header" 'Authorization' leanring-buddy/TomLensUpdateController.swift
 forbid "updater does not store a github token" 'github-releases-read-token|githubTokenAccount' leanring-buddy
 
+echo "== 0.1.9: modes, window ink, faster system voice =="
+python3 - "$PROJECT_FILE" <<'PY' || failures=$((failures + 1))
+import re, sys
+text = open(sys.argv[1]).read()
+versions = re.findall(r'MARKETING_VERSION = ([0-9.]+);', text)
+if not versions or set(versions) != {"0.1.9"}:
+    print(f"FAIL  MARKETING_VERSION must be 0.1.9 in every slot (found {versions})")
+    sys.exit(1)
+print(f"ok    MARKETING_VERSION is 0.1.9 ({len(versions)} slots)")
+PY
+require "version fallback is 0.1.9" 'as\? String \?\? "0\.1\.9"' leanring-buddy/CompanionManager.swift
+require "mode defaults to tutor" 'defaultMode = TomLensMode\.tutor' leanring-buddy/TomLensMode.swift
+require "basic hotkey sends the window" 'case \.basic: return \.sendWindowToTom' leanring-buddy/TomLensMode.swift
+require "note hotkey records" 'case \.note: return \.recordNote' leanring-buddy/TomLensMode.swift
+require "tutor hotkey still talks to ChatGPT" 'case \.tutor: return \.talkToChatGPT' leanring-buddy/TomLensMode.swift
+require "automatic tutor speech stays off" 'Always false' leanring-buddy/TutorTriggerPolicy.swift
+require "speech rate default is 1.25" 'defaultRateMultiplier = 1\.25' leanring-buddy/TomSpeechVoicePolicy.swift
+require "speech rate band starts at 1.20" 'minimumRateMultiplier = 1\.20' leanring-buddy/TomSpeechVoicePolicy.swift
+require "speech rate band ends at 1.30" 'maximumRateMultiplier = 1\.30' leanring-buddy/TomSpeechVoicePolicy.swift
+require "ink overlay click-through follows Draw" 'ignoresMouseEvents = WindowInkOverlayPolicy\.isClickThrough' leanring-buddy/PickedWindowInkOverlay.swift
+require "draw launches off" 'var isDrawEnabled = false' leanring-buddy/CompanionManager.swift
+require "screenshots composite ink" 'imageByDrawingInk' leanring-buddy/CompanionScreenCaptureUtility.swift
+
 echo "== M0: deployment target >= 14.2 =="
 python3 - "$PROJECT_FILE" <<'PY' || failures=$((failures + 1))
 import re, sys

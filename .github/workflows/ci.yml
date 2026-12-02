@@ -98,3 +98,89 @@ jobs:
             TomLens-unsigned.zip.sha256
             SHA256SUMS
           if-no-files-found: error
+      - name: Photograph the real windows
+        run: |
+          set -euo pipefail
+          proof_dir="${RUNNER_TEMP}/tomlens-proofs"
+          mkdir -p "$proof_dir"
+          cat > "${RUNNER_TEMP}/ChartWindow.swift" <<'SWIFT'
+          import Cocoa
+          let app = NSApplication.shared
+          app.setActivationPolicy(.regular)
+          let rect = NSRect(x: 80, y: 180, width: 760, height: 460)
+          let window = NSWindow(
+              contentRect: rect,
+              styleMask: [.titled, .closable, .miniaturizable],
+              backing: .buffered,
+              defer: false
+          )
+          window.title = "Chart"
+          let view = NSView(frame: NSRect(origin: .zero, size: rect.size))
+          view.wantsLayer = true
+          view.layer?.backgroundColor = NSColor(calibratedRed: 0.07, green: 0.09, blue: 0.13, alpha: 1).cgColor
+          window.contentView = view
+          window.makeKeyAndOrderFront(nil)
+          app.activate(ignoringOtherApps: true)
+          let frame = window.frame
+          let appKit = "\(frame.origin.x),\(frame.origin.y),\(frame.size.width),\(frame.size.height)\n"
+          try! appKit.write(toFile: "/tmp/tomlens-proof-chart-frame", atomically: true, encoding: .utf8)
+          let screenHeight = NSScreen.main?.frame.height ?? frame.maxY
+          let captureY = screenHeight - frame.maxY
+          let capture = "\(Int(frame.origin.x)),\(Int(captureY)),\(Int(frame.size.width)),\(Int(frame.size.height))\n"
+          try! capture.write(toFile: "/tmp/tomlens-proof-chart-capture-rect", atomically: true, encoding: .utf8)
+          RunLoop.main.run()
+          SWIFT
+          swiftc -O -o "${RUNNER_TEMP}/ChartWindow" "${RUNNER_TEMP}/ChartWindow.swift"
+          "${RUNNER_TEMP}/ChartWindow" &
+          chart_pid=$!
+          for _ in $(seq 1 40); do
+            [ -s /tmp/tomlens-proof-chart-frame ] && break
+            sleep 0.25
+          done
+          test -s /tmp/tomlens-proof-chart-frame
+          app="build/DerivedData/Build/Products/Release/TomLens.app"
+          TOMLENS_PROOF_STILLS=1 \
+            TOMLENS_PROOF_DIR="$proof_dir" \
+            TOMLENS_PROOF_CHART_FRAME=/tmp/tomlens-proof-chart-frame \
+            "$app/Contents/MacOS/TomLens" &
+          app_pid=$!
+          wait_step() {
+            local name="$1"
+            for _ in $(seq 1 50); do
+              local current=""
+              current="$(tr -d '[:space:]' < "$proof_dir/step.txt" 2>/dev/null || true)"
+              if [ "$current" = "$name" ]; then
+                screencapture -x "$proof_dir/${name}-screen.png" || true
+                if [ -s /tmp/tomlens-proof-chart-capture-rect ]; then
+                  local rect
+                  rect="$(tr -d ' \n' < /tmp/tomlens-proof-chart-capture-rect)"
+                  screencapture -x -R"$rect" "$proof_dir/${name}-chart.png" || true
+                fi
+                printf '%s' "$name" > "$proof_dir/ack.txt"
+                return 0
+              fi
+              sleep 0.25
+            done
+            echo "timed out waiting for $name" >&2
+            return 1
+          }
+          for step in 01-tutor-status 02-basic-send 03-note-send 04-tutor 05-draw; do
+            wait_step "$step"
+          done
+          for _ in $(seq 1 40); do
+            [ -f "$proof_dir/done.txt" ] && break
+            sleep 0.25
+          done
+          test -f "$proof_dir/done.txt"
+          kill "$app_pid" "$chart_pid" || true
+          find "$proof_dir" -name '*.png' -print
+          test -s "$proof_dir/02-basic-send-status.png"
+          test -s "$proof_dir/03-note-send-status.png"
+          test -s "$proof_dir/04-tutor-status.png"
+          test -s "$proof_dir/05-draw-overlay.png"
+          cp -R "$proof_dir" tomlens-proofs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TomLens-proof-stills
+          path: tomlens-proofs
+          if-no-files-found: error

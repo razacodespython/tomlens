@@ -486,10 +486,21 @@ nonisolated enum TomRelayPayloadBuilder {
         return object
     }
 
-    static func askObject(from snapshot: TomRelaySessionSnapshot, question: String, replyNonce: String) -> [String: Any] {
+    static func askObject(
+        from snapshot: TomRelaySessionSnapshot,
+        question: String,
+        replyNonce: String,
+        screenshotFrame: TomRelayFrame? = nil
+    ) -> [String: Any] {
         var object = sharedObject(from: snapshot, event: "ask_tom")
         object["question"] = question.trimmingCharacters(in: .whitespacesAndNewlines)
         object["reply_nonce"] = replyNonce
+        // Tutor asks stay frameless. Basic and Note attach the one composited window.
+        if let screenshotFrame,
+           TomRelayFrameReason.allowed.contains(screenshotFrame.reason),
+           !screenshotFrame.jpegData.isEmpty {
+            object["frames"] = frameObjects([screenshotFrame])
+        }
         return object
     }
 
@@ -497,8 +508,13 @@ nonisolated enum TomRelayPayloadBuilder {
         dataFittingBudget(sessionEndObject(from: snapshot))
     }
 
-    static func askData(from snapshot: TomRelaySessionSnapshot, question: String, replyNonce: String) -> Data? {
-        dataFittingBudget(askObject(from: snapshot, question: question, replyNonce: replyNonce))
+    static func askData(
+        from snapshot: TomRelaySessionSnapshot,
+        question: String,
+        replyNonce: String,
+        screenshotFrame: TomRelayFrame? = nil
+    ) -> Data? {
+        dataFittingBudget(askObject(from: snapshot, question: question, replyNonce: replyNonce, screenshotFrame: screenshotFrame))
     }
 
     static func write(_ data: Data, to sessionDirectory: URL) throws {
