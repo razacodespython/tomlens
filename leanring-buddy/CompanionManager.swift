@@ -555,9 +555,32 @@ final class CompanionManager: ObservableObject {
             guard !buddyDictationManager.isDictationInProgress else { return }
             switch TomLensModePolicy.pressAction(mode: tomLensMode, isSwitchedOn: true) {
             case .sendWindowToTom:
+                // Block before the panel dismisses, so the menu can show why the press did nothing.
+                if let blockingMessage = TomLensModePresentation.messageBlockingWindowSend(
+                    question: TomLensModePolicy.basicWindowQuestion,
+                    isSwitchedOn: true,
+                    windowIsPicked: pickedTradingWindow != nil,
+                    tomHookupIsSet: tomHookupIsSet
+                ) {
+                    tomRelayCoordinator.showDeliveryStatus(blockingMessage)
+                    return
+                }
                 prepareForHotkeyPress()
                 sendWindowToTom(question: TomLensModePolicy.basicWindowQuestion, intendedMode: .basic)
-            case .recordNote, .talkToChatGPT:
+            case .recordNote:
+                // A missing hookup is a cap-policy block. Do not open the mic for a note that cannot be sent.
+                if let blockingMessage = TomLensModePresentation.messageBlockingTomHookup(tomHookupIsSet: tomHookupIsSet) {
+                    tomRelayCoordinator.showDeliveryStatus(blockingMessage)
+                    return
+                }
+                beginPushToTalkHold()
+            case .talkToChatGPT:
+                if let blockingMessage = TomLensModePresentation.messageBlockingTutorHotkey(
+                    chatGPTIsSignedIn: ChatGPTSignInService.shared.isSignedIn
+                ) {
+                    tomRelayCoordinator.showDeliveryStatus(blockingMessage)
+                    return
+                }
                 beginPushToTalkHold()
             case nil:
                 break
@@ -660,37 +683,38 @@ final class CompanionManager: ObservableObject {
         }
     }
 
+    /// Both stored pieces, checked the same way as the setup row. The address itself is not read into the UI.
+    private var tomHookupIsSet: Bool {
+        TomLensPreflight.tomHookupIsSet(
+            hasDestination: TomNetworkAllowlist.normalizedWebhookURL(tomRelayCoordinator.webhookURLString) != nil,
+            hasKey: tomRelayCoordinator.webhookKeyIsStored
+        )
+    }
+
     /// Proof stills call the same Basic send the hotkey uses.
     func sendWindowToTomForProof() {
         sendWindowToTom(question: TomLensModePolicy.basicWindowQuestion, intendedMode: .basic)
     }
 
     /// Note's typed field. Same screenshot-and-ask path as a voice note.
+    /// An empty note returns before askTom and does not spend an ask.
     func sendTypedNoteToTom(text: String) {
-        let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedText.isEmpty else {
-            tomRelayCoordinator.showDeliveryStatus(TomLensModePresentation.emptyNoteMessage)
-            return
-        }
-        sendWindowToTom(question: trimmedText, intendedMode: .note)
+        sendWindowToTom(question: text, intendedMode: .note)
     }
 
     /// Basic and Note. Captures the picked window (ink included) and posts ask_tom.
-    /// A blocked ask leaves the existing wait or limit message in the status window.
+    /// A missing hookup returns before capture and before askTom, so the ask is not spent.
     private func sendWindowToTom(question: String, intendedMode: TomLensMode) {
+        if let blockingMessage = TomLensModePresentation.messageBlockingWindowSend(
+            question: question,
+            isSwitchedOn: isTomLensSwitchedOn,
+            windowIsPicked: pickedTradingWindow != nil,
+            tomHookupIsSet: tomHookupIsSet
+        ) {
+            tomRelayCoordinator.showDeliveryStatus(blockingMessage)
+            return
+        }
         let trimmedQuestion = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedQuestion.isEmpty else {
-            tomRelayCoordinator.showDeliveryStatus(TomLensModePresentation.emptyNoteMessage)
-            return
-        }
-        guard isTomLensSwitchedOn else {
-            tomRelayCoordinator.showDeliveryStatus(TomRelayStatusPresentation.askBlockedMessage(.switchedOff))
-            return
-        }
-        guard pickedTradingWindow != nil else {
-            tomRelayCoordinator.showDeliveryStatus(TomLensModePresentation.pickWindowBeforeSendingMessage)
-            return
-        }
         tomRelayCoordinator.showDeliveryStatus(TomLensModePresentation.sendingWindowMessage)
         let inkStrokes = windowInkModel.strokes
         Task { @MainActor in
@@ -752,15 +776,30 @@ final class CompanionManager: ObservableObject {
     /// "Ask Tom …" also posts to Tom without waiting on that post.
     private func sendTranscriptToBrainWithScreenshot(transcript: String) {
         if let question = TomAskPolicy.question(fromSpokenTranscript: transcript) {
-            var snapshot = currentRelaySnapshot(endedAt: Date()) ?? emptyRelaySnapshot(endedAt: Date())
-            snapshot.transcript.append(TomRelayTranscriptLine(timestamp: Date(), text: transcript))
-            tomRelayCoordinator.askTom(question: question, snapshot: snapshot)
+            if let blockingMessage = TomLensModePresentation.messageBlockingAskTom(
+                question: question,
+                tomHookupIsSet: tomHookupIsSet
+            ) {
+                // Same cap-policy block as a typed ask. Do not call askTom, so the ask is not spent.
+                tomRelayCoordinator.showDeliveryStatus(blockingMessage)
+            } else {
+                var snapshot = currentRelaySnapshot(endedAt: Date()) ?? emptyRelaySnapshot(endedAt: Date())
+                snapshot.transcript.append(TomRelayTranscriptLine(timestamp: Date(), text: transcript))
+                tomRelayCoordinator.askTom(question: question, snapshot: snapshot)
+            }
         }
         runTutorTurn(.pushToTalk(transcript: transcript))
     }
 
     /// Status-window Ask Tom. Returns immediately; ChatGPT is not called.
     func askTomFromStatusWindow(question: String) {
+        if let blockingMessage = TomLensModePresentation.messageBlockingAskTom(
+            question: question,
+            tomHookupIsSet: tomHookupIsSet
+        ) {
+            tomRelayCoordinator.showDeliveryStatus(blockingMessage)
+            return
+        }
         let asksBefore = tomRelayCoordinator.asksUsedThisSession
         let snapshot = currentRelaySnapshot(endedAt: Date()) ?? emptyRelaySnapshot(endedAt: Date())
         tomRelayCoordinator.askTom(question: question, snapshot: snapshot)

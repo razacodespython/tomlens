@@ -43,13 +43,16 @@ enum TomLensProofStills {
         companionManager.setTomLensMode(.basic)
         companionManager.sendWindowToTomForProof()
         await waitUntilSendSettles(companionManager)
+        recordDeliveryMessage(companionManager, named: "02-basic-send", directory: directory)
         await checkpoint("02-basic-send", directory: directory)
         companionManager.setTomLensMode(.note)
         companionManager.sendTypedNoteToTom(text: "Watch the open.")
         await waitUntilSendSettles(companionManager)
+        recordDeliveryMessage(companionManager, named: "03-note-send", directory: directory)
         await checkpoint("03-note-send", directory: directory)
         companionManager.setTomLensMode(.tutor)
         try? await Task.sleep(nanoseconds: 600_000_000)
+        recordDeliveryMessage(companionManager, named: "04-tutor", directory: directory)
         await checkpoint("04-tutor", directory: directory)
         addVisibleChartStrokes(companionManager)
         companionManager.setDrawEnabled(true)
@@ -88,6 +91,11 @@ enum TomLensProofStills {
         }
         let listed = companionManager.pickableTradingWindows.map(\.menuLabel).joined(separator: " | ")
         return "not-picked screenRecording=\(companionManager.hasScreenRecordingPermission) listed=\(listed)"
+    }
+
+    private static func recordDeliveryMessage(_ companionManager: CompanionManager, named name: String, directory: URL) {
+        let message = companionManager.tomRelayCoordinator.deliveryStatusMessage
+        try? message.write(to: directory.appendingPathComponent("\(name)-message.txt"), atomically: true, encoding: .utf8)
     }
 
     private static func waitUntilSendSettles(_ companionManager: CompanionManager) async {

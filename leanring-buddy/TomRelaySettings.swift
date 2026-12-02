@@ -61,10 +61,8 @@ nonisolated enum TomRelayStatusPresentation {
         switch block {
         case .switchedOff:
             return "Switch TomLens on before asking Tom."
-        case .missingWebhookURL:
-            return "No webhook URL, so nothing was sent."
-        case .missingWebhookKey:
-            return "No webhook key in the Keychain, so nothing was sent."
+        case .missingWebhookURL, .missingWebhookKey:
+            return TomLensModePresentation.setTomHookupFirstMessage
         case .askCapReached:
             return "6 asks already used this session."
         case .tooSoon(let secondsRemaining):
