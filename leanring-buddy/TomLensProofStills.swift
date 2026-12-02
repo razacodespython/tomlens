@@ -58,6 +58,13 @@ enum TomLensProofStills {
         NSApp.windows.first { $0.identifier?.rawValue == "TomLensMenuBarPanel" }?.orderOut(nil)
         parkStatusWindowBesideChart()
         await checkpoint("05-draw", directory: directory, ordersMenuFront: false)
+        // Draw off is click-through. The marks stay; Clear is not called.
+        companionManager.setDrawEnabled(false)
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        NotificationCenter.default.post(name: .clickyDismissPanel, object: nil)
+        NSApp.windows.first { $0.identifier?.rawValue == "TomLensMenuBarPanel" }?.orderOut(nil)
+        parkStatusWindowBesideChart()
+        await checkpoint("06-draw-off", directory: directory, ordersMenuFront: false)
         try? "done".write(to: directory.appendingPathComponent("done.txt"), atomically: true, encoding: .utf8)
     }
 
@@ -118,7 +125,7 @@ enum TomLensProofStills {
         let gap: CGFloat = 12
         let availableWidth = screen.maxX - chart.maxX - gap - 8
         let width = min(440, max(280, availableWidth))
-        let height = min(620, max(320, screen.height - 16))
+        let height = min(840, max(320, screen.height - 16))
         let originX = min(chart.maxX + gap, screen.maxX - width - 4)
         let originY = screen.minY + 8
         statusWindow.setFrame(CGRect(x: originX, y: originY, width: width, height: height), display: true)
@@ -128,6 +135,11 @@ enum TomLensProofStills {
     private static func checkpoint(_ name: String, directory: URL, ordersMenuFront: Bool = true) async {
         NSApp.activate(ignoringOtherApps: true)
         write(named: name, to: directory, ordersMenuFront: ordersMenuFront)
+        // The menu png is already saved. Keep it off the desktop shot so it
+        // does not cover the status window or the chart.
+        if ordersMenuFront {
+            NSApp.windows.first { $0.identifier?.rawValue == "TomLensMenuBarPanel" }?.orderOut(nil)
+        }
         let stepURL = directory.appendingPathComponent("step.txt")
         let ackURL = directory.appendingPathComponent("ack.txt")
         try? name.write(to: stepURL, atomically: true, encoding: .utf8)
@@ -155,6 +167,14 @@ enum TomLensProofStills {
 
     private static func write(_ window: NSWindow?, named name: String, to directory: URL) {
         guard let window, let view = window.contentView else { return }
+        if window.identifier?.rawValue == "TomLensMenuBarPanel" {
+            let fittingSize = view.fittingSize
+            if fittingSize.width > 40, fittingSize.height > 40 {
+                // Size the hosting view for the render. Leave the panel's
+                // on-screen frame alone so the desktop shot stays readable.
+                view.frame = NSRect(origin: .zero, size: fittingSize)
+            }
+        }
         window.orderFrontRegardless()
         window.displayIfNeeded()
         view.layoutSubtreeIfNeeded()

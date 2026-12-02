@@ -81,6 +81,7 @@ nonisolated enum TomLensModePresentation {
     static let noteFieldPrompt = "Type a note to send with the window"
     static let askFieldPrompt = "Ask Tom about the plan, a rule, or this session"
     static let emptyNoteMessage = "No note to send. Hold Control+Option+Z and speak, or type a note."
+    static let emptyNoteAcknowledgement = "An empty note is acknowledged and does not spend an ask."
     static let pickWindowBeforeSendingMessage = "Pick a window before sending it to Tom."
     static let sendingWindowMessage = "Sending the window to Tom…"
     static let couldNotCaptureWindowMessage = "Couldn't capture the picked window."
@@ -115,7 +116,117 @@ nonisolated enum TomLensModePresentation {
         }
     }
 
+    static func destinationLine(mode: TomLensMode) -> String {
+        switch mode {
+        case .tutor:
+            return "Sends to ChatGPT"
+        case .basic, .note:
+            return "Sends to Tom"
+        }
+    }
+
+    /// Basic has no spoken question. The line quotes the fixed ask.
+    static var basicReviewLine: String {
+        "Tom is asked to “\(TomLensModePolicy.basicWindowQuestion)”"
+    }
+
     static func drawDetail(isDrawEnabled: Bool) -> String {
         isDrawEnabled ? drawOnDetail : drawOffDetail
+    }
+
+    /// A missing Tom hookup, including the saved-payload wording.
+    static func isTomHookupFailure(_ message: String) -> Bool {
+        let trimmedMessage = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedMessage.isEmpty else { return false }
+        return trimmedMessage == TomRelayStatusPresentation.askBlockedMessage(.missingWebhookURL)
+            || trimmedMessage == TomRelayStatusPresentation.askBlockedMessage(.missingWebhookKey)
+            || trimmedMessage.hasPrefix("Saved the payload. No webhook URL")
+            || trimmedMessage.hasPrefix("Saved the payload. No webhook key")
+    }
+
+    /// Tutor must not inherit a Basic or Note hookup failure.
+    static func shouldClearDeliveryStatus(message: String, newMode: TomLensMode) -> Bool {
+        guard newMode == .tutor else { return false }
+        if isTomHookupFailure(message) { return true }
+        return message == pickWindowBeforeSendingMessage
+            || message == sendingWindowMessage
+            || message == emptyNoteMessage
+            || message == couldNotCaptureWindowMessage
+    }
+
+    /// Hookup failures stay tied to Tom. In Tutor they are not a ChatGPT failure.
+    static func visibleDeliveryStatus(message: String, mode: TomLensMode) -> String? {
+        let trimmedMessage = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedMessage.isEmpty else { return nil }
+        guard mode == .tutor, isTomHookupFailure(trimmedMessage) else { return trimmedMessage }
+        return "Tom hookup is not set, so nothing was sent. Tutor still talks to ChatGPT."
+    }
+}
+
+/// One setup list for the status window and the menu bar.
+/// It names blockers before a send. It never includes a hookup secret.
+nonisolated struct TomLensPreflightRow: Equatable, Identifiable {
+    let id: String
+    let title: String
+    let detail: String
+    let scope: String
+    let isReady: Bool
+    /// Not ready, and this mode cannot do its job until it is.
+    let blocksCurrentMode: Bool
+    let showsGrantButton: Bool
+}
+
+nonisolated enum TomLensPreflight {
+    /// Both pieces have to be stored before a send can leave the Mac.
+    static func tomHookupIsSet(hasDestination: Bool, hasKey: Bool) -> Bool {
+        hasDestination && hasKey
+    }
+
+    static func rows(
+        mode: TomLensMode,
+        windowIsPicked: Bool,
+        watchingLabel: String,
+        chatGPTIsSignedIn: Bool,
+        screenContentIsGranted: Bool,
+        tomHookupIsSet: Bool
+    ) -> [TomLensPreflightRow] {
+        [
+            TomLensPreflightRow(
+                id: "window",
+                title: "Window",
+                detail: windowIsPicked ? watchingLabel : "Not picked",
+                scope: "",
+                isReady: windowIsPicked,
+                blocksCurrentMode: !windowIsPicked,
+                showsGrantButton: false
+            ),
+            TomLensPreflightRow(
+                id: "chatgpt",
+                title: "ChatGPT",
+                detail: chatGPTIsSignedIn ? "Signed in" : "Not signed in",
+                scope: "Tutor",
+                isReady: chatGPTIsSignedIn,
+                blocksCurrentMode: mode == .tutor && !chatGPTIsSignedIn,
+                showsGrantButton: false
+            ),
+            TomLensPreflightRow(
+                id: "screen-content",
+                title: "Screen Content",
+                detail: screenContentIsGranted ? "Granted" : "Not granted",
+                scope: "",
+                isReady: screenContentIsGranted,
+                blocksCurrentMode: !screenContentIsGranted,
+                showsGrantButton: !screenContentIsGranted
+            ),
+            TomLensPreflightRow(
+                id: "tom-hookup",
+                title: "Tom hookup",
+                detail: tomHookupIsSet ? "Set" : "Not set",
+                scope: "Basic, Note, Ask Tom",
+                isReady: tomHookupIsSet,
+                blocksCurrentMode: (mode == .basic || mode == .note) && !tomHookupIsSet,
+                showsGrantButton: false
+            ),
+        ]
     }
 }

@@ -51,7 +51,11 @@ nonisolated enum TomLensStatusPresentation {
     static let testLookPrompt = "What do you see?"
     static let hotkeyName = "Control+Option+Z"
     static let switchedOffHint = "Switch on, then hold Control+Option+Z"
+    static let switchedOffPressHint = "Switch on, then press Control+Option+Z"
     static let readyHotkeyStatus = "Hold Control+Option+Z"
+    /// The menu-bar trust sentence, repeated in the status window.
+    static let trustTitle = "TomLens: a view-only trading tutor."
+    static let trustDetail = "It sees only the one window you pick, listens only while you hold the hotkey, and never clicks, types, or places orders."
     static let permissionRevokedAfterUpdateNote = "If a permission shows revoked after an update, toggle TomLens off and on in System Settings, or click Reset."
     static let noWindowPickedLabel = "No window picked"
 
@@ -69,6 +73,18 @@ nonisolated enum TomLensStatusPresentation {
             return mode.hotkeyInstruction
         }
         return registrationFailureMessage
+    }
+
+    /// One hint for the status window and the menu bar. Basic presses.
+    /// Note and Tutor hold. A taken shortcut replaces either sentence.
+    static func hotkeyHint(isSwitchedOn: Bool, mode: TomLensMode, registrationFailureMessage: String?) -> String {
+        if let registrationFailureMessage, !registrationFailureMessage.isEmpty {
+            return registrationFailureMessage
+        }
+        guard isSwitchedOn else {
+            return mode == .basic ? switchedOffPressHint : switchedOffHint
+        }
+        return hotkeyStatus(registrationFailureMessage: nil, mode: mode)
     }
 
     static func callsUsedLabel(callsUsed: Int, hourlyCap: Int) -> String {
