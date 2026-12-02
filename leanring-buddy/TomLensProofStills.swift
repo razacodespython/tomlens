@@ -8,7 +8,9 @@
 //
 
 import AppKit
+import CoreGraphics
 import Foundation
+import QuartzCore
 
 enum TomLensProofStills {
     private static let environmentFlag = "TOMLENS_PROOF_STILLS"
