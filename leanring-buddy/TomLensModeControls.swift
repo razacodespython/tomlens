@@ -12,6 +12,7 @@ struct TomLensModeControls: View {
     @ObservedObject var companionManager: CompanionManager
     @ObservedObject var tomRelayCoordinator: TomRelayCoordinator
     var usesMenuBarChrome: Bool
+    @State private var typedNoteDraft = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: usesMenuBarChrome ? 6 : 8) {
@@ -30,16 +31,57 @@ struct TomLensModeControls: View {
                 .font(usesMenuBarChrome ? .system(size: 11) : .callout)
                 .foregroundStyle(usesMenuBarChrome ? DS.Colors.textTertiary : Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            Text(TomLensModePresentation.destinationLine(mode: companionManager.tomLensMode))
+                .font(usesMenuBarChrome ? .system(size: 12, weight: .semibold) : .callout)
+                .foregroundStyle(usesMenuBarChrome ? DS.Colors.textPrimary : Color.primary)
+                .fixedSize(horizontal: false, vertical: true)
+            if companionManager.tomLensMode == .basic {
+                Text(TomLensModePresentation.basicReviewLine)
+                    .font(usesMenuBarChrome ? .system(size: 11) : .callout)
+                    .foregroundStyle(usesMenuBarChrome ? DS.Colors.textTertiary : Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            TomLensPreflightSection(
+                companionManager: companionManager,
+                tomRelayCoordinator: tomRelayCoordinator,
+                usesMenuBarChrome: usesMenuBarChrome
+            )
+            if companionManager.tomLensMode == .note {
+                noteComposer
+            }
             drawDetail
             WindowInkColorControls(inkModel: companionManager.windowInkModel, usesMenuBarChrome: usesMenuBarChrome) {
                 companionManager.clearWindowInk()
             }
-            if !tomRelayCoordinator.deliveryStatusMessage.isEmpty {
-                Text(tomRelayCoordinator.deliveryStatusMessage)
+            if let deliveryStatus = TomLensModePresentation.visibleDeliveryStatus(
+                message: tomRelayCoordinator.deliveryStatusMessage,
+                mode: companionManager.tomLensMode
+            ) {
+                Text(deliveryStatus)
                     .font(usesMenuBarChrome ? .system(size: 11, weight: .medium) : .callout)
                     .foregroundStyle(Color.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+    }
+
+    private var noteComposer: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Note")
+                .font(usesMenuBarChrome ? .system(size: 12, weight: .semibold) : .headline)
+                .foregroundStyle(usesMenuBarChrome ? DS.Colors.textSecondary : Color.primary)
+            TextField(TomLensModePresentation.noteFieldPrompt, text: $typedNoteDraft)
+                .textFieldStyle(.roundedBorder)
+            Text(TomLensModePresentation.emptyNoteAcknowledgement)
+                .font(usesMenuBarChrome ? .system(size: 11) : .callout)
+                .foregroundStyle(usesMenuBarChrome ? DS.Colors.textTertiary : Color.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(TomLensModePresentation.noteButtonTitle) {
+                let typedNote = typedNoteDraft
+                typedNoteDraft = ""
+                companionManager.sendTypedNoteToTom(text: typedNote)
+            }
+            .pointerCursor()
         }
     }
 
@@ -163,5 +205,75 @@ struct TomLensVoiceControls: View {
             get: { TomSpeechVoiceCatalog.selectedChoice()?.identifier ?? "" },
             set: { companionManager.speechVoiceIdentifier = $0 }
         )
+    }
+}
+
+/// The same four setup rows in the status window and the menu bar.
+private struct TomLensPreflightSection: View {
+    @ObservedObject var companionManager: CompanionManager
+    @ObservedObject var tomRelayCoordinator: TomRelayCoordinator
+    @ObservedObject private var chatGPTSignInService = ChatGPTSignInService.shared
+    var usesMenuBarChrome: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: usesMenuBarChrome ? 4 : 6) {
+            Text("Setup")
+                .font(usesMenuBarChrome ? .system(size: 12, weight: .semibold) : .headline)
+                .foregroundStyle(usesMenuBarChrome ? DS.Colors.textSecondary : Color.primary)
+            ForEach(rows) { row in
+                preflightRow(row)
+            }
+        }
+    }
+
+    private var rows: [TomLensPreflightRow] {
+        let watchingLabel = TomLensStatusPresentation.watchingLabel(
+            applicationName: companionManager.pickedTradingWindow?.applicationName,
+            windowTitle: companionManager.pickedTradingWindow?.windowTitle
+        )
+        return TomLensPreflight.rows(
+            mode: companionManager.tomLensMode,
+            windowIsPicked: companionManager.pickedTradingWindow != nil,
+            watchingLabel: watchingLabel,
+            chatGPTIsSignedIn: chatGPTSignInService.isSignedIn,
+            screenContentIsGranted: companionManager.hasScreenContentPermission,
+            tomHookupIsSet: TomLensPreflight.tomHookupIsSet(
+                hasDestination: TomNetworkAllowlist.normalizedWebhookURL(tomRelayCoordinator.webhookURLString) != nil,
+                hasKey: tomRelayCoordinator.webhookKeyIsStored
+            )
+        )
+    }
+
+    private func preflightRow(_ row: TomLensPreflightRow) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(row.title)
+                    .font(usesMenuBarChrome ? .system(size: 12, weight: .medium) : .callout)
+                    .foregroundStyle(usesMenuBarChrome ? DS.Colors.textSecondary : Color.primary)
+                Spacer(minLength: 8)
+                Text(row.detail)
+                    .font(usesMenuBarChrome ? .system(size: 11, weight: .medium) : .callout)
+                    .foregroundStyle(detailColor(blocksCurrentMode: row.blocksCurrentMode))
+                    .multilineTextAlignment(.trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+                if row.showsGrantButton {
+                    Button("Grant") {
+                        companionManager.requestScreenContentPermission()
+                    }
+                    .font(usesMenuBarChrome ? .system(size: 11, weight: .semibold) : .callout)
+                    .pointerCursor()
+                }
+            }
+            if !row.scope.isEmpty {
+                Text(row.scope)
+                    .font(usesMenuBarChrome ? .system(size: 10) : .caption)
+                    .foregroundStyle(usesMenuBarChrome ? DS.Colors.textTertiary : Color.secondary)
+            }
+        }
+    }
+
+    private func detailColor(blocksCurrentMode: Bool) -> Color {
+        if blocksCurrentMode { return Color.orange }
+        return usesMenuBarChrome ? DS.Colors.textPrimary : Color.primary
     }
 }

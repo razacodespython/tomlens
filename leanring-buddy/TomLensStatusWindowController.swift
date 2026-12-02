@@ -113,8 +113,20 @@ struct TomLensStatusView: View {
                 .labelsHidden()
                 .pointerCursor()
             }
-            Text(TomLensStatusPresentation.switchedOffHint)
-                .font(.callout)
+            Text(TomLensStatusPresentation.hotkeyHint(
+                isSwitchedOn: companionManager.isTomLensSwitchedOn,
+                mode: companionManager.tomLensMode,
+                registrationFailureMessage: companionManager.pushToTalkRegistrationFailureMessage
+            ))
+            .font(.callout)
+            .foregroundStyle(companionManager.pushToTalkRegistrationFailureMessage == nil ? Color.secondary : Color.orange)
+            .fixedSize(horizontal: false, vertical: true)
+            Text(TomLensStatusPresentation.trustTitle)
+                .font(.caption)
+                .foregroundStyle(Color.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(TomLensStatusPresentation.trustDetail)
+                .font(.caption)
                 .foregroundStyle(Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -367,20 +379,16 @@ struct TomLensStatusView: View {
                 .help(TomRelayStatusPresentation.rotateTopicHelp)
             }
 
-            TextField(TomLensModePresentation.fieldPrompt(mode: companionManager.tomLensMode), text: $askDraft)
+            TextField(TomLensModePresentation.askFieldPrompt, text: $askDraft)
                 .textFieldStyle(.roundedBorder)
-            Button(TomLensModePresentation.sendButtonTitle(mode: companionManager.tomLensMode)) {
+            Button(TomRelayStatusPresentation.askButtonTitle) {
                 let question = askDraft
                 askDraft = ""
-                if companionManager.tomLensMode == .note {
-                    companionManager.sendTypedNoteToTom(text: question)
-                } else {
-                    companionManager.askTomFromStatusWindow(question: question)
-                }
+                companionManager.askTomFromStatusWindow(question: question)
             }
             .disabled(!canAskTom)
             .pointerCursor(isEnabled: canAskTom)
-            .help(TomLensModePresentation.sendButtonHelp(mode: companionManager.tomLensMode))
+            .help(TomLensModePresentation.sendButtonHelp(mode: .tutor))
 
             TimelineView(.periodic(from: .now, by: 1)) { timeline in
                 tomLiveStatus(now: timeline.date)
@@ -405,8 +413,11 @@ struct TomLensStatusView: View {
             .disabled(!tomRelayCoordinator.canResendSessionPayload)
             .pointerCursor(isEnabled: tomRelayCoordinator.canResendSessionPayload)
             .help("Posts the saved session payload again.")
-            if !tomRelayCoordinator.deliveryStatusMessage.isEmpty {
-                Text(tomRelayCoordinator.deliveryStatusMessage)
+            if let deliveryStatus = TomLensModePresentation.visibleDeliveryStatus(
+                message: tomRelayCoordinator.deliveryStatusMessage,
+                mode: companionManager.tomLensMode
+            ) {
+                Text(deliveryStatus)
                     .font(.callout)
                     .foregroundStyle(Color.secondary)
                     .fixedSize(horizontal: false, vertical: true)

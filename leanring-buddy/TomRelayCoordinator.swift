@@ -112,6 +112,10 @@ final class TomRelayCoordinator: ObservableObject {
         deliveryStatusMessage = message
     }
 
+    func clearDeliveryStatus() {
+        deliveryStatusMessage = ""
+    }
+
     func askTom(question: String, snapshot: TomRelaySessionSnapshot, screenshotFrame: TomRelayFrame? = nil) {
         let now = Date()
         if let block = TomRelayCapsPolicy.askBlock(

@@ -189,8 +189,13 @@ final class CompanionManager: ObservableObject {
 
     func setTomLensMode(_ mode: TomLensMode) {
         guard mode != tomLensMode else { return }
+        let previousDeliveryStatus = tomRelayCoordinator.deliveryStatusMessage
         tomLensMode = mode
         UserDefaults.standard.set(mode.rawValue, forKey: TomLensMode.storageKey)
+        // A Basic or Note send must not stay on screen as if Tutor failed.
+        if TomLensModePresentation.shouldClearDeliveryStatus(message: previousDeliveryStatus, newMode: mode) {
+            tomRelayCoordinator.clearDeliveryStatus()
+        }
     }
 
     func setDrawEnabled(_ isDrawEnabled: Bool) {

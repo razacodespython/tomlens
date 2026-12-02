@@ -149,7 +149,11 @@ struct CompanionPanelView: View {
     @ViewBuilder
     private var permissionsCopySection: some View {
         if companionManager.hasCompletedOnboarding && companionManager.allPermissionsGranted && companionManager.isTomLensSwitchedOn {
-            Text("Hold \(BuddyPushToTalkShortcut.pushToTalkDisplayText) to talk.")
+            Text(TomLensStatusPresentation.hotkeyHint(
+                isSwitchedOn: true,
+                mode: companionManager.tomLensMode,
+                registrationFailureMessage: nil
+            ))
                 .font(.system(size: 12, weight: .medium))
                 .foregroundColor(DS.Colors.textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -173,11 +177,11 @@ struct CompanionPanelView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             VStack(alignment: .leading, spacing: 6) {
-                Text("TomLens: a view-only trading tutor.")
+                Text(TomLensStatusPresentation.trustTitle)
                     .font(.system(size: 12, weight: .bold))
                     .foregroundColor(DS.Colors.textSecondary)
 
-                Text("It sees only the one window you pick, listens only while you hold the hotkey, and never clicks, types, or places orders.")
+                Text(TomLensStatusPresentation.trustDetail)
                     .font(.system(size: 11))
                     .foregroundColor(DS.Colors.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -553,18 +557,11 @@ struct CompanionPanelView: View {
     // MARK: - On/Off Switch
 
     private var panelHotkeyHint: String {
-        if let registrationFailureMessage = companionManager.pushToTalkRegistrationFailureMessage {
-            return registrationFailureMessage
-        }
-        if companionManager.isTomLensSwitchedOn {
-            switch companionManager.tomLensMode {
-            case .tutor:
-                return "Hold \(BuddyPushToTalkShortcut.pushToTalkDisplayText) to talk."
-            case .basic, .note:
-                return companionManager.tomLensMode.hotkeyInstruction
-            }
-        }
-        return TomLensStatusPresentation.switchedOffHint
+        TomLensStatusPresentation.hotkeyHint(
+            isSwitchedOn: companionManager.isTomLensSwitchedOn,
+            mode: companionManager.tomLensMode,
+            registrationFailureMessage: companionManager.pushToTalkRegistrationFailureMessage
+        )
     }
 
     /// The visible on/off switch. Off: no hot key, no mic, no capture, no AI.

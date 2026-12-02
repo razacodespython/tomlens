@@ -52,6 +52,11 @@ final class MenuBarPanelManager: NSObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] isTomLensSwitchedOn, _ in
                 self?.updateStatusItemIcon(isTomLensSwitchedOn: isTomLensSwitchedOn)
+                // SwiftUI applies the new mode on the next turn. Resize after that
+                // so the Note field is not clipped by the previous panel height.
+                DispatchQueue.main.async {
+                    self?.positionPanelBelowStatusItem()
+                }
             }
 
         dismissPanelObserver = NotificationCenter.default.addObserver(
@@ -192,6 +197,8 @@ final class MenuBarPanelManager: NSObject {
 
         let hostingView = NSHostingView(rootView: companionPanelView)
         hostingView.frame = NSRect(x: 0, y: 0, width: panelWidth, height: panelHeight)
+        // Track the SwiftUI height so Note mode and the setup rows are not clipped.
+        hostingView.sizingOptions = [.intrinsicContentSize]
         hostingView.wantsLayer = true
         hostingView.layer?.backgroundColor = .clear
 
