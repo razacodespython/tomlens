@@ -142,7 +142,10 @@ final class PickedWindowInkOverlayController {
         panel.backgroundColor = .clear
         panel.hasShadow = false
         panel.level = .floating
-        panel.sharingType = .none
+        // Readable by a desktop screenshot so the pen is visible on the chart.
+        // The single-window capture still does not include this panel; ink is
+        // composited onto that JPEG. The model-hint overlay stays excluded.
+        panel.sharingType = .readOnly
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
