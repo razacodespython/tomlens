@@ -48,8 +48,9 @@ final class MenuBarPanelManager: NSObject {
         // Keep the menu bar icon in sync with the on/off switch so its state
         // is always visible: filled face = on, outlined face = off.
         onOffSwitchCancellable = companionManager.$isTomLensSwitchedOn
+            .combineLatest(companionManager.$tomLensMode)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] isTomLensSwitchedOn in
+            .sink { [weak self] isTomLensSwitchedOn, _ in
                 self?.updateStatusItemIcon(isTomLensSwitchedOn: isTomLensSwitchedOn)
             }
 
@@ -89,7 +90,7 @@ final class MenuBarPanelManager: NSObject {
         // Dims the icon while the button stays clickable, so off is obvious.
         button.appearsDisabled = !isTomLensSwitchedOn
         button.toolTip = isTomLensSwitchedOn
-            ? "TomLens is on. Hold Control+Option+Z to talk."
+            ? "TomLens is on. \(TomLensStatusPresentation.hotkeyStatus(registrationFailureMessage: nil, mode: companionManager.tomLensMode))"
             : "TomLens is off. \(TomLensStatusPresentation.switchedOffHint)"
     }
 
@@ -209,6 +210,7 @@ final class MenuBarPanelManager: NSObject {
         menuBarPanel.hidesOnDeactivate = false
         menuBarPanel.isExcludedFromWindowsMenu = true
         menuBarPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        menuBarPanel.identifier = NSUserInterfaceItemIdentifier("TomLensMenuBarPanel")
         menuBarPanel.isMovableByWindowBackground = false
         menuBarPanel.titleVisibility = .hidden
         menuBarPanel.titlebarAppearsTransparent = true

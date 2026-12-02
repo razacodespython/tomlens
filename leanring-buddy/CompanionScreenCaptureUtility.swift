@@ -85,9 +85,12 @@ enum CompanionScreenCaptureUtility {
     }
 
     /// Captures the picked window only, as JPEG scaled to at most `maxDimension` px.
+    /// Ink is drawn on after the capture. The overlay is excluded from ScreenCaptureKit,
+    /// and this capture is still the one picked window, never the display.
     static func capturePickedWindowAsJPEG(
         pickedSelection: PickedTradingWindowSelection?,
-        maxDimension: Int = RecentFrameBuffer.frameMaximumDimension
+        maxDimension: Int = RecentFrameBuffer.frameMaximumDimension,
+        inkStrokes: [WindowInkStroke] = []
     ) async throws -> CompanionScreenCapture {
         guard let pickedSelection else {
             throw CompanionScreenCaptureError.noWindowPicked
@@ -125,9 +128,14 @@ enum CompanionScreenCaptureUtility {
         configuration.showsCursor = false
         configuration.ignoreShadowsSingleWindow = true
 
-        let cgImage = try await SCScreenshotManager.captureImage(
+        let capturedImage = try await SCScreenshotManager.captureImage(
             contentFilter: filter,
             configuration: configuration
+        )
+        let cgImage = imageByDrawingInk(
+            capturedImage,
+            strokes: inkStrokes,
+            windowWidthInPoints: windowWidth
         )
 
         guard let jpegData = NSBitmapImageRep(cgImage: cgImage)
@@ -147,6 +155,62 @@ enum CompanionScreenCaptureUtility {
             grayscaleThumbnail: grayscaleThumbnail(of: cgImage),
             capturedAt: Date()
         )
+    }
+
+    /// Draws window-unit ink into screenshot pixels. A CGContext is bottom-left,
+    /// and the ink uses the overlay's top-left origin, so Y is flipped.
+    static func imageByDrawingInk(_ cgImage: CGImage, strokes: [WindowInkStroke], windowWidthInPoints: CGFloat) -> CGImage {
+        let drawableStrokes = strokes.filter { !$0.samples.isEmpty }
+        guard !drawableStrokes.isEmpty else { return cgImage }
+        let imageWidth = cgImage.width
+        let imageHeight = cgImage.height
+        guard imageWidth > 0, imageHeight > 0 else { return cgImage }
+        guard let context = CGContext(
+            data: nil,
+            width: imageWidth,
+            height: imageHeight,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return cgImage }
+
+        let imageSize = CGSize(width: imageWidth, height: imageHeight)
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: imageWidth, height: imageHeight))
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+        let lineWidth = WindowInkGeometry.lineWidthInPixels(
+            windowWidthInPoints: windowWidthInPoints,
+            imageWidthInPixels: CGFloat(imageWidth)
+        )
+        context.setLineWidth(max(lineWidth, 1))
+
+        for stroke in drawableStrokes {
+            context.setStrokeColor(red: stroke.color.red, green: stroke.color.green, blue: stroke.color.blue, alpha: 1)
+            context.setFillColor(red: stroke.color.red, green: stroke.color.green, blue: stroke.color.blue, alpha: 1)
+            if stroke.samples.count == 1 {
+                let point = contextPoint(stroke.samples[0], imageSize: imageSize, imageHeight: imageHeight)
+                let radius = max(lineWidth, 1)
+                context.fillEllipse(in: CGRect(x: point.x - radius / 2, y: point.y - radius / 2, width: radius, height: radius))
+                continue
+            }
+            context.beginPath()
+            for (index, sample) in stroke.samples.enumerated() {
+                let point = contextPoint(sample, imageSize: imageSize, imageHeight: imageHeight)
+                if index == 0 {
+                    context.move(to: point)
+                } else {
+                    context.addLine(to: point)
+                }
+            }
+            context.strokePath()
+        }
+        return context.makeImage() ?? cgImage
+    }
+
+    private static func contextPoint(_ sample: WindowInkSample, imageSize: CGSize, imageHeight: Int) -> CGPoint {
+        let topLeftPoint = WindowInkGeometry.unitPoint(sample, in: imageSize)
+        return CGPoint(x: topLeftPoint.x, y: CGFloat(imageHeight) - topLeftPoint.y)
     }
 
     /// Downscales to FrameDifference's thumbnail size in 8-bit grayscale.

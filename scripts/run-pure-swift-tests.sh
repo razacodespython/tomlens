@@ -22,6 +22,9 @@ pure_sources=(
   leanring-buddy/TomRelayProtocol.swift
   leanring-buddy/TomRelaySettings.swift
   leanring-buddy/TomLensUpdatePolicy.swift
+  leanring-buddy/TomLensMode.swift
+  leanring-buddy/WindowInk.swift
+  leanring-buddy/TomSpeechVoicePolicy.swift
 )
 pure_tests=(
   leanring-buddyTests/TradingWindowCapturePolicyTests.swift
@@ -37,6 +40,9 @@ pure_tests=(
   leanring-buddyTests/TomCursorMotionTests.swift
   leanring-buddyTests/TomRelayTests.swift
   leanring-buddyTests/TomLensUpdatePolicyTests.swift
+  leanring-buddyTests/TomLensModeTests.swift
+  leanring-buddyTests/WindowInkTests.swift
+  leanring-buddyTests/TomSpeechVoicePolicyTests.swift
 )
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT

@@ -108,7 +108,11 @@ final class TomRelayCoordinator: ObservableObject {
         deliveryStatusMessage = "New reply topic ready. Copy it and tell Tom."
     }
 
-    func askTom(question: String, snapshot: TomRelaySessionSnapshot) {
+    func showDeliveryStatus(_ message: String) {
+        deliveryStatusMessage = message
+    }
+
+    func askTom(question: String, snapshot: TomRelaySessionSnapshot, screenshotFrame: TomRelayFrame? = nil) {
         let now = Date()
         if let block = TomRelayCapsPolicy.askBlock(
             isSwitchedOn: isSwitchedOn,
@@ -134,7 +138,12 @@ final class TomRelayCoordinator: ObservableObject {
         deliveryStatusMessage = TomRelayStatusPresentation.tomIsThinkingLabel
         let trimmedQuestion = question.trimmingCharacters(in: .whitespacesAndNewlines)
         Task { @MainActor in
-            guard let body = TomRelayPayloadBuilder.askData(from: snapshot, question: trimmedQuestion, replyNonce: replyNonce) else {
+            guard let body = TomRelayPayloadBuilder.askData(
+                from: snapshot,
+                question: trimmedQuestion,
+                replyNonce: replyNonce,
+                screenshotFrame: screenshotFrame
+            ) else {
                 self.deliveryStatusMessage = "Couldn't build the ask."
                 return
             }

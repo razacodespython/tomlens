@@ -27,6 +27,14 @@ struct CompanionPanelView: View {
                 .padding(.top, 12)
                 .padding(.horizontal, 16)
 
+            TomLensModeControls(
+                companionManager: companionManager,
+                tomRelayCoordinator: companionManager.tomRelayCoordinator,
+                usesMenuBarChrome: true
+            )
+                .padding(.top, 8)
+                .padding(.horizontal, 16)
+
             Text(panelHotkeyHint)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundColor(companionManager.pushToTalkRegistrationFailureMessage == nil ? DS.Colors.textSecondary : DS.Colors.warning)
@@ -549,7 +557,12 @@ struct CompanionPanelView: View {
             return registrationFailureMessage
         }
         if companionManager.isTomLensSwitchedOn {
-            return "Hold \(BuddyPushToTalkShortcut.pushToTalkDisplayText) to talk."
+            switch companionManager.tomLensMode {
+            case .tutor:
+                return "Hold \(BuddyPushToTalkShortcut.pushToTalkDisplayText) to talk."
+            case .basic, .note:
+                return companionManager.tomLensMode.hotkeyInstruction
+            }
         }
         return TomLensStatusPresentation.switchedOffHint
     }

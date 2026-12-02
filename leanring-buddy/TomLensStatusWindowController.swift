@@ -37,7 +37,7 @@ final class TomLensStatusWindowController {
             tomRelayCoordinator: companionManager.tomRelayCoordinator
         ))
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 440, height: 820),
+            contentRect: NSRect(x: 0, y: 0, width: 460, height: 860),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -61,6 +61,12 @@ struct TomLensStatusView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 switchRow
+                TomLensModeControls(
+                    companionManager: companionManager,
+                    tomRelayCoordinator: companionManager.tomRelayCoordinator,
+                    usesMenuBarChrome: false
+                )
+                TomLensVoiceControls(companionManager: companionManager)
                 TomLensUpdateSection(usesMenuBarChrome: false)
                 chatGPTRow
                 windowRow
@@ -248,7 +254,8 @@ struct TomLensStatusView: View {
             Text("Hotkey")
                 .font(.headline)
             Text(TomLensStatusPresentation.hotkeyStatus(
-                registrationFailureMessage: companionManager.pushToTalkRegistrationFailureMessage
+                registrationFailureMessage: companionManager.pushToTalkRegistrationFailureMessage,
+                mode: companionManager.tomLensMode
             ))
             .font(.body)
             .foregroundStyle(companionManager.pushToTalkRegistrationFailureMessage == nil ? Color.primary : Color.orange)
@@ -295,7 +302,7 @@ struct TomLensStatusView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Tom")
                 .font(.headline)
-            Text(TomRelayStatusPresentation.advisoryNote)
+            Text(TomLensModePresentation.advisoryNote(mode: companionManager.tomLensMode))
                 .font(.caption)
                 .foregroundStyle(Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -360,15 +367,20 @@ struct TomLensStatusView: View {
                 .help(TomRelayStatusPresentation.rotateTopicHelp)
             }
 
-            TextField("Ask Tom about the plan, a rule, or this session", text: $askDraft)
+            TextField(TomLensModePresentation.fieldPrompt(mode: companionManager.tomLensMode), text: $askDraft)
                 .textFieldStyle(.roundedBorder)
-            Button(TomRelayStatusPresentation.askButtonTitle) {
-                companionManager.askTomFromStatusWindow(question: askDraft)
+            Button(TomLensModePresentation.sendButtonTitle(mode: companionManager.tomLensMode)) {
+                let question = askDraft
                 askDraft = ""
+                if companionManager.tomLensMode == .note {
+                    companionManager.sendTypedNoteToTom(text: question)
+                } else {
+                    companionManager.askTomFromStatusWindow(question: question)
+                }
             }
             .disabled(!canAskTom)
             .pointerCursor(isEnabled: canAskTom)
-            .help("At most 6 asks a session, 3 minutes apart. ChatGPT keeps answering on the hotkey.")
+            .help(TomLensModePresentation.sendButtonHelp(mode: companionManager.tomLensMode))
 
             TimelineView(.periodic(from: .now, by: 1)) { timeline in
                 tomLiveStatus(now: timeline.date)

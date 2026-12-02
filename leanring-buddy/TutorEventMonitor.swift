@@ -20,6 +20,8 @@ final class TutorEventMonitor {
     /// Kept so any future automatic trigger still has to pass
     /// TutorTriggerPolicy.shouldSendAutomaticTrigger. This monitor does not call it.
     var onAutomaticTrigger: ((TutorTrigger) -> Void)?
+    /// Current pen strokes, composited onto each sample. Empty when Draw has no ink.
+    var inkStrokes: () -> [WindowInkStroke] = { [] }
 
     private var frameSamplingTask: Task<Void, Never>?
 
@@ -51,7 +53,7 @@ final class TutorEventMonitor {
     private func sampleFrame(pickedSelection: PickedTradingWindowSelection?) async {
         guard pickedSelection != nil else { return }
         do {
-            let capture = try await CompanionScreenCaptureUtility.capturePickedWindowAsJPEG(pickedSelection: pickedSelection)
+            let capture = try await CompanionScreenCaptureUtility.capturePickedWindowAsJPEG(pickedSelection: pickedSelection, inkStrokes: inkStrokes())
             guard !Task.isCancelled else { return }
             record(capture)
         } catch {

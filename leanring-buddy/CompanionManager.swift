@@ -86,8 +86,38 @@ final class CompanionManager: ObservableObject {
     private let tutorEventMonitor = TutorEventMonitor()
     /// Local journal (~/TomLens/journal/<session>/), one per switch-on.
     private var sessionJournal: SessionJournal?
-    /// Ask Tom posts and the ntfy reply stream. Never on the ChatGPT turn.
+    /// Ask Tom posts and the reply stream. Never on the ChatGPT turn.
     let tomRelayCoordinator = TomRelayCoordinator()
+    /// Persisted. Missing or unknown values stay on Tutor, which is the 0.1.8 hotkey.
+    @Published private(set) var tomLensMode: TomLensMode = TomLensMode.stored(
+        UserDefaults.standard.string(forKey: TomLensMode.storageKey)
+    )
+    /// Session-only. Launches off so the picked window stays click-through.
+    @Published private(set) var isDrawEnabled = false
+    let windowInkModel = WindowInkModel()
+    private lazy var pickedWindowInkOverlay = PickedWindowInkOverlayController(inkModel: windowInkModel)
+    @Published var speechRateMultiplier: Double = TomSpeechVoicePolicy.storedRateMultiplier(
+        rawValue: UserDefaults.standard.object(forKey: TomSpeechVoicePolicy.rateDefaultsKey) as? Double
+    ) {
+        didSet {
+            let clampedRateMultiplier = TomSpeechVoicePolicy.clampedRateMultiplier(speechRateMultiplier)
+            if abs(clampedRateMultiplier - speechRateMultiplier) > 0.000_1 {
+                speechRateMultiplier = clampedRateMultiplier
+                return
+            }
+            UserDefaults.standard.set(clampedRateMultiplier, forKey: TomSpeechVoicePolicy.rateDefaultsKey)
+        }
+    }
+    @Published var speechVoiceIdentifier: String = UserDefaults.standard.string(forKey: TomSpeechVoicePolicy.voiceIdentifierDefaultsKey) ?? "" {
+        didSet {
+            let trimmedIdentifier = speechVoiceIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmedIdentifier.isEmpty {
+                UserDefaults.standard.removeObject(forKey: TomSpeechVoicePolicy.voiceIdentifierDefaultsKey)
+            } else {
+                UserDefaults.standard.set(trimmedIdentifier, forKey: TomSpeechVoicePolicy.voiceIdentifierDefaultsKey)
+            }
+        }
+    }
     private var relayFrames: [TomRelayFrame] = []
     private var relayTranscript: [TomRelayTranscriptLine] = []
     private var relayModelReplies: [TomRelayModelReply] = []
@@ -149,7 +179,28 @@ final class CompanionManager: ObservableObject {
         guard TradingWindowCapturePolicy.decision(for: candidate).isAllowed else { return }
         let selection = PickedTradingWindowSelection(candidate: candidate)
         PickedTradingWindowStore.save(selection)
+        let pickedWindowChanged = pickedTradingWindow?.windowID != selection.windowID
         pickedTradingWindow = selection
+        if pickedWindowChanged {
+            windowInkModel.clear()
+            refreshPickedWindowInkOverlay()
+        }
+    }
+
+    func setTomLensMode(_ mode: TomLensMode) {
+        guard mode != tomLensMode else { return }
+        tomLensMode = mode
+        UserDefaults.standard.set(mode.rawValue, forKey: TomLensMode.storageKey)
+    }
+
+    func setDrawEnabled(_ isDrawEnabled: Bool) {
+        self.isDrawEnabled = isDrawEnabled
+        refreshPickedWindowInkOverlay()
+    }
+
+    func clearWindowInk() {
+        windowInkModel.clear()
+        refreshPickedWindowInkOverlay()
     }
 
     /// The visible menu-bar on/off switch. Off means: hot key unregistered
@@ -184,9 +235,14 @@ final class CompanionManager: ObservableObject {
             currentResponseTask = nil
             speechSynthesizerClient.stopPlayback()
             clearDetectedElementLocation()
+            windowInkModel.clear()
+            pickedWindowInkOverlay.hide()
             voiceState = .idle
             overlayWindowManager.hideOverlay()
             isOverlayVisible = false
+        }
+        if switchedOn {
+            refreshPickedWindowInkOverlay()
         }
     }
 
@@ -207,6 +263,9 @@ final class CompanionManager: ObservableObject {
         bindVoiceStateObservation()
         bindAudioPowerLevel()
         bindShortcutTransitions()
+        tutorEventMonitor.inkStrokes = { [weak self] in
+            self?.windowInkModel.strokes ?? []
+        }
         refreshPickableTradingWindows()
         // TomLens launches switched off: the hot key is registered and the
         // overlay shown only after the user flips the menu-bar switch on.
@@ -298,6 +357,9 @@ final class CompanionManager: ObservableObject {
 
         currentResponseTask?.cancel()
         currentResponseTask = nil
+        speechSynthesizerClient.stopPlayback()
+        windowInkModel.clear()
+        pickedWindowInkOverlay.hide()
         shortcutTransitionCancellable?.cancel()
         voiceStateCancellable?.cancel()
         audioPowerCancellable?.cancel()
@@ -486,74 +548,182 @@ final class CompanionManager: ObservableObject {
             // Defense in depth: the hot key is unregistered while switched off.
             guard isTomLensSwitchedOn else { return }
             guard !buddyDictationManager.isDictationInProgress else { return }
-
-            // Dismiss the menu bar panel so it doesn't cover the screen
-            NotificationCenter.default.post(name: .clickyDismissPanel, object: nil)
-
-            // Cancel any in-progress response and TTS from a previous utterance
-            currentResponseTask?.cancel()
-            speechSynthesizerClient.stopPlayback()
-            clearDetectedElementLocation()
-
-            // Dismiss the onboarding prompt if it's showing
-            if showOnboardingPrompt {
-                withAnimation(.easeOut(duration: 0.3)) {
-                    onboardingPromptOpacity = 0.0
-                }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    self.showOnboardingPrompt = false
-                    self.onboardingPromptText = ""
-                }
-            }
-    
-
-            pushToTalkPressedAt = Date()
-            pushToTalkMaximumHoldTask?.cancel()
-            pushToTalkMaximumHoldTask = Task { [weak self] in
-                try? await Task.sleep(nanoseconds: UInt64(PushToTalkUtterancePolicy.maximumHoldDurationSeconds * 1_000_000_000))
-                guard !Task.isCancelled else { return }
-                print("🎙️ Push-to-talk: maximum hold reached, closing the mic")
-                self?.buddyDictationManager.stopPushToTalkFromKeyboardShortcut()
-            }
-
-            pendingKeyboardShortcutStartTask?.cancel()
-            pendingKeyboardShortcutStartTask = Task {
-                await buddyDictationManager.startPushToTalkFromKeyboardShortcut(
-                    currentDraftText: "",
-                    updateDraftText: { _ in
-                        // Partial transcripts are hidden (waveform-only UI)
-                    },
-                    submitDraftText: { [weak self] finalTranscript in
-                        guard PushToTalkUtterancePolicy.shouldSubmit(transcript: finalTranscript) else {
-                            print("🗣️ Ignoring empty or noise-only transcript")
-                            return
-                        }
-                        self?.lastTranscript = finalTranscript
-                        print("🗣️ Companion received transcript: \(finalTranscript)")
-                        self?.sendTranscriptToBrainWithScreenshot(transcript: finalTranscript)
-                    }
-                )
+            switch TomLensModePolicy.pressAction(mode: tomLensMode, isSwitchedOn: true) {
+            case .sendWindowToTom:
+                prepareForHotkeyPress()
+                sendWindowToTom(question: TomLensModePolicy.basicWindowQuestion, intendedMode: .basic)
+            case .recordNote, .talkToChatGPT:
+                beginPushToTalkHold()
+            case nil:
+                break
             }
         case .released:
-            // Cancel the pending start task in case the user released the shortcut
-            // before the async startPushToTalk had a chance to begin recording.
-            // Without this, a quick press-and-release drops the release event and
-            // leaves the waveform overlay stuck on screen indefinitely.
-            pendingKeyboardShortcutStartTask?.cancel()
-            pendingKeyboardShortcutStartTask = nil
-            pushToTalkMaximumHoldTask?.cancel()
-            pushToTalkMaximumHoldTask = nil
-            let holdDurationSeconds = pushToTalkPressedAt.map { Date().timeIntervalSince($0) } ?? 0
-            pushToTalkPressedAt = nil
-            if PushToTalkUtterancePolicy.isAccidentalTap(holdDurationSeconds: holdDurationSeconds) {
-                // Accidental tap: close the mic and discard, no AI call.
-                buddyDictationManager.cancelCurrentDictation(preserveDraftText: false)
-            } else {
-                buddyDictationManager.stopPushToTalkFromKeyboardShortcut()
+            // Basic sends on the press and never opens the mic. A hold that
+            // started in Note or Tutor still has to close if the mode changed.
+            if tomLensMode == .basic, pushToTalkPressedAt == nil {
+                return
             }
+            endPushToTalkHold()
         case .none:
             break
         }
+    }
+
+    /// Shared hotkey press setup: the panel gets out of the way, and a previous
+    /// spoken reply stops. Basic and the push-to-talk modes both use this.
+    private func prepareForHotkeyPress() {
+        NotificationCenter.default.post(name: .clickyDismissPanel, object: nil)
+        currentResponseTask?.cancel()
+        speechSynthesizerClient.stopPlayback()
+        clearDetectedElementLocation()
+        guard showOnboardingPrompt else { return }
+        withAnimation(.easeOut(duration: 0.3)) {
+            onboardingPromptOpacity = 0.0
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            self.showOnboardingPrompt = false
+            self.onboardingPromptText = ""
+        }
+    }
+
+    private func beginPushToTalkHold() {
+        prepareForHotkeyPress()
+        pushToTalkPressedAt = Date()
+        pushToTalkMaximumHoldTask?.cancel()
+        pushToTalkMaximumHoldTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(PushToTalkUtterancePolicy.maximumHoldDurationSeconds * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            print("🎙️ Push-to-talk: maximum hold reached, closing the mic")
+            self?.buddyDictationManager.stopPushToTalkFromKeyboardShortcut()
+        }
+
+        pendingKeyboardShortcutStartTask?.cancel()
+        pendingKeyboardShortcutStartTask = Task {
+            await buddyDictationManager.startPushToTalkFromKeyboardShortcut(
+                currentDraftText: "",
+                updateDraftText: { _ in
+                    // Partial transcripts are hidden (waveform-only UI)
+                },
+                submitDraftText: { [weak self] finalTranscript in
+                    self?.deliverPushToTalkTranscript(finalTranscript)
+                }
+            )
+        }
+    }
+
+    private func endPushToTalkHold() {
+        // Cancel the pending start task in case the user released the shortcut
+        // before the async startPushToTalk had a chance to begin recording.
+        // Without this, a quick press-and-release drops the release event and
+        // leaves the waveform overlay stuck on screen indefinitely.
+        let releasedFromMode = tomLensMode
+        pendingKeyboardShortcutStartTask?.cancel()
+        pendingKeyboardShortcutStartTask = nil
+        pushToTalkMaximumHoldTask?.cancel()
+        pushToTalkMaximumHoldTask = nil
+        let holdDurationSeconds = pushToTalkPressedAt.map { Date().timeIntervalSince($0) } ?? 0
+        pushToTalkPressedAt = nil
+        if PushToTalkUtterancePolicy.isAccidentalTap(holdDurationSeconds: holdDurationSeconds) {
+            // Accidental tap: close the mic and discard, no AI call.
+            buddyDictationManager.cancelCurrentDictation(preserveDraftText: false)
+            if releasedFromMode == .note {
+                tomRelayCoordinator.showDeliveryStatus(TomLensModePresentation.emptyNoteMessage)
+            }
+        } else {
+            buddyDictationManager.stopPushToTalkFromKeyboardShortcut()
+        }
+    }
+
+    private func deliverPushToTalkTranscript(_ transcript: String) {
+        guard PushToTalkUtterancePolicy.shouldSubmit(transcript: transcript) else {
+            if tomLensMode == .note {
+                tomRelayCoordinator.showDeliveryStatus(TomLensModePresentation.emptyNoteMessage)
+            } else {
+                print("🗣️ Ignoring empty or noise-only transcript")
+            }
+            return
+        }
+        lastTranscript = transcript
+        print("🗣️ Companion received transcript: \(transcript)")
+        switch tomLensMode {
+        case .note:
+            sendWindowToTom(question: transcript, intendedMode: .note)
+        case .tutor:
+            sendTranscriptToBrainWithScreenshot(transcript: transcript)
+        case .basic:
+            break
+        }
+    }
+
+    /// Proof stills call the same Basic send the hotkey uses.
+    func sendWindowToTomForProof() {
+        sendWindowToTom(question: TomLensModePolicy.basicWindowQuestion, intendedMode: .basic)
+    }
+
+    /// Note's typed field. Same screenshot-and-ask path as a voice note.
+    func sendTypedNoteToTom(text: String) {
+        let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedText.isEmpty else {
+            tomRelayCoordinator.showDeliveryStatus(TomLensModePresentation.emptyNoteMessage)
+            return
+        }
+        sendWindowToTom(question: trimmedText, intendedMode: .note)
+    }
+
+    /// Basic and Note. Captures the picked window (ink included) and posts ask_tom.
+    /// A blocked ask leaves the existing wait or limit message in the status window.
+    private func sendWindowToTom(question: String, intendedMode: TomLensMode) {
+        let trimmedQuestion = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedQuestion.isEmpty else {
+            tomRelayCoordinator.showDeliveryStatus(TomLensModePresentation.emptyNoteMessage)
+            return
+        }
+        guard isTomLensSwitchedOn else {
+            tomRelayCoordinator.showDeliveryStatus(TomRelayStatusPresentation.askBlockedMessage(.switchedOff))
+            return
+        }
+        guard pickedTradingWindow != nil else {
+            tomRelayCoordinator.showDeliveryStatus(TomLensModePresentation.pickWindowBeforeSendingMessage)
+            return
+        }
+        tomRelayCoordinator.showDeliveryStatus(TomLensModePresentation.sendingWindowMessage)
+        let inkStrokes = windowInkModel.strokes
+        Task { @MainActor in
+            do {
+                let capture = try await CompanionScreenCaptureUtility.capturePickedWindowAsJPEG(
+                    pickedSelection: self.pickedTradingWindow,
+                    inkStrokes: inkStrokes
+                )
+                guard self.isTomLensSwitchedOn, self.tomLensMode == intendedMode else { return }
+                self.tutorEventMonitor.record(capture)
+                let screenshotFrame = TomRelayFrame(
+                    capturedAt: capture.capturedAt,
+                    reason: TomRelayFrameReason.speech,
+                    jpegData: capture.imageData
+                )
+                let asksBeforeSend = self.tomRelayCoordinator.asksUsedThisSession
+                let snapshot = self.currentRelaySnapshot(endedAt: Date()) ?? self.emptyRelaySnapshot(endedAt: Date())
+                self.tomRelayCoordinator.askTom(question: trimmedQuestion, snapshot: snapshot, screenshotFrame: screenshotFrame)
+                guard self.tomRelayCoordinator.asksUsedThisSession > asksBeforeSend else { return }
+                self.recordRelayFrame(capture.tutorFrame, reason: TomRelayFrameReason.speech)
+                self.sessionJournal?.appendTranscript(speaker: "raza", text: trimmedQuestion, trigger: "ask_tom")
+                self.rememberRelayTranscript(text: trimmedQuestion)
+            } catch let captureError as CompanionScreenCaptureError {
+                self.tomRelayCoordinator.showDeliveryStatus(
+                    captureError.errorDescription ?? TomLensModePresentation.couldNotCaptureWindowMessage
+                )
+            } catch {
+                self.tomRelayCoordinator.showDeliveryStatus(TomLensModePresentation.couldNotCaptureWindowMessage)
+            }
+        }
+    }
+
+    private func refreshPickedWindowInkOverlay() {
+        pickedWindowInkOverlay.sync(
+            isSwitchedOn: isTomLensSwitchedOn,
+            isDrawEnabled: isDrawEnabled,
+            pickedSelection: pickedTradingWindow
+        )
     }
 
     // MARK: - Tutor Prompt
@@ -633,7 +803,8 @@ final class CompanionManager: ObservableObject {
                 // Push-to-talk gets a fresh frame of the picked window (never the full screen).
                 if !trigger.isAutomatic {
                     let freshCapture = try await CompanionScreenCaptureUtility.capturePickedWindowAsJPEG(
-                        pickedSelection: pickedTradingWindow
+                        pickedSelection: pickedTradingWindow,
+                        inkStrokes: windowInkModel.strokes
                     )
                     tutorEventMonitor.record(freshCapture)
                 }
@@ -845,7 +1016,7 @@ final class CompanionManager: ObservableObject {
             sessionIdentifier: identifier,
             startedAt: startedAt,
             endedAt: endedAt,
-            appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.8",
+            appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.9",
             pickedWindowApplicationName: pickedTradingWindow?.applicationName,
             pickedWindowTitle: pickedTradingWindow?.windowTitle,
             transcript: relayTranscript,
