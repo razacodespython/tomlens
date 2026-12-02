@@ -105,20 +105,34 @@ jobs:
           mkdir -p "$proof_dir"
           cat > "${RUNNER_TEMP}/ChartWindow.swift" <<'SWIFT'
           import Cocoa
+          final class ChartGridView: NSView {
+              override func draw(_ dirtyRect: NSRect) {
+                  NSColor(calibratedRed: 0.08, green: 0.10, blue: 0.14, alpha: 1).setFill()
+                  bounds.fill()
+                  NSColor(calibratedWhite: 0.25, alpha: 1).setStroke()
+                  for index in 1..<6 {
+                      let y = bounds.height * CGFloat(index) / 6
+                      let line = NSBezierPath()
+                      line.move(to: CGPoint(x: 0, y: y))
+                      line.line(to: CGPoint(x: bounds.width, y: y))
+                      line.lineWidth = 1
+                      line.stroke()
+                  }
+              }
+          }
           let app = NSApplication.shared
           app.setActivationPolicy(.regular)
-          let rect = NSRect(x: 80, y: 180, width: 760, height: 460)
+          let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 80, width: 1024, height: 640)
+          let chartFrame = NSRect(x: screen.minX + 16, y: screen.minY + 24, width: min(520, screen.width * 0.5), height: min(430, screen.height - 40))
           let window = NSWindow(
-              contentRect: rect,
+              contentRect: chartFrame,
               styleMask: [.titled, .closable, .miniaturizable],
               backing: .buffered,
               defer: false
           )
           window.title = "Chart"
-          let view = NSView(frame: NSRect(origin: .zero, size: rect.size))
-          view.wantsLayer = true
-          view.layer?.backgroundColor = NSColor(calibratedRed: 0.07, green: 0.09, blue: 0.13, alpha: 1).cgColor
-          window.contentView = view
+          window.setFrame(chartFrame, display: false)
+          window.contentView = ChartGridView(frame: window.contentLayoutRect)
           window.makeKeyAndOrderFront(nil)
           app.activate(ignoringOtherApps: true)
           let frame = window.frame
@@ -146,7 +160,7 @@ jobs:
           app_pid=$!
           wait_step() {
             local name="$1"
-            for _ in $(seq 1 50); do
+            for _ in $(seq 1 160); do
               local current=""
               current="$(tr -d '[:space:]' < "$proof_dir/step.txt" 2>/dev/null || true)"
               if [ "$current" = "$name" ]; then
