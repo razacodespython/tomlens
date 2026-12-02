@@ -214,6 +214,8 @@ private struct TomLensPreflightSection: View {
     @ObservedObject var tomRelayCoordinator: TomRelayCoordinator
     @ObservedObject private var chatGPTSignInService = ChatGPTSignInService.shared
     var usesMenuBarChrome: Bool
+    /// Set opens the secure entry under this list. The stored address is not copied into it.
+    @State private var isShowingTomHookupEntry = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: usesMenuBarChrome ? 4 : 6) {
@@ -222,6 +224,12 @@ private struct TomLensPreflightSection: View {
                 .foregroundStyle(usesMenuBarChrome ? DS.Colors.textSecondary : Color.primary)
             ForEach(rows) { row in
                 preflightRow(row)
+            }
+            if isShowingTomHookupEntry {
+                TomHookupSecureEntry(
+                    tomRelayCoordinator: tomRelayCoordinator,
+                    usesMenuBarChrome: usesMenuBarChrome
+                )
             }
         }
     }
@@ -256,9 +264,9 @@ private struct TomLensPreflightSection: View {
                     .foregroundStyle(detailColor(blocksCurrentMode: row.blocksCurrentMode))
                     .multilineTextAlignment(.trailing)
                     .fixedSize(horizontal: false, vertical: true)
-                if row.showsGrantButton {
-                    Button("Grant") {
-                        companionManager.requestScreenContentPermission()
+                if let action = row.action {
+                    Button(buttonTitle(for: action)) {
+                        perform(action)
                     }
                     .font(usesMenuBarChrome ? .system(size: 11, weight: .semibold) : .callout)
                     .pointerCursor()
@@ -275,5 +283,105 @@ private struct TomLensPreflightSection: View {
     private func detailColor(blocksCurrentMode: Bool) -> Color {
         if blocksCurrentMode { return Color.orange }
         return usesMenuBarChrome ? DS.Colors.textPrimary : Color.primary
+    }
+
+    private func buttonTitle(for action: TomLensPreflightAction) -> String {
+        if action == .signInToChatGPT && chatGPTSignInService.isSigningIn {
+            return "Waiting for browser…"
+        }
+        return action.title
+    }
+
+    private func perform(_ action: TomLensPreflightAction) {
+        switch action {
+        case .grantScreenContent:
+            companionManager.requestScreenContentPermission()
+        case .setTomHookup:
+            isShowingTomHookupEntry = true
+        case .signInToChatGPT:
+            if chatGPTSignInService.isSigningIn {
+                chatGPTSignInService.cancelSignIn()
+            } else {
+                chatGPTSignInService.signIn()
+            }
+        }
+    }
+}
+
+/// Address and sender key for the Tom hookup. The address draft starts empty
+/// and is cleared after save, so the stored address is never shown.
+private struct TomHookupSecureEntry: View {
+    @ObservedObject var tomRelayCoordinator: TomRelayCoordinator
+    var usesMenuBarChrome: Bool
+    @State private var addressDraft = ""
+    @State private var senderKeyDraft = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            SecureField("Address", text: $addressDraft)
+                .textFieldStyle(.roundedBorder)
+                .privacySensitive()
+            SecureField("Sender key", text: $senderKeyDraft)
+                .textFieldStyle(.roundedBorder)
+                .privacySensitive()
+            Text(caption)
+                .font(usesMenuBarChrome ? .system(size: 11) : .caption)
+                .foregroundStyle(usesMenuBarChrome ? DS.Colors.textTertiary : Color.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(tomRelayCoordinator.webhookKeyIsStored
+                 ? TomRelayStatusPresentation.webhookKeyCaptionStored
+                 : TomRelayStatusPresentation.webhookKeyCaptionEmpty)
+                .font(usesMenuBarChrome ? .system(size: 11) : .caption)
+                .foregroundStyle(usesMenuBarChrome ? DS.Colors.textTertiary : Color.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Save") {
+                    save()
+                }
+                .disabled(!canSave)
+                .pointerCursor(isEnabled: canSave)
+                Button("Remove key") {
+                    tomRelayCoordinator.removeWebhookKey()
+                    senderKeyDraft = ""
+                }
+                .disabled(!tomRelayCoordinator.webhookKeyIsStored)
+                .pointerCursor(isEnabled: tomRelayCoordinator.webhookKeyIsStored)
+                Button("Clear address") {
+                    tomRelayCoordinator.webhookURLString = ""
+                    addressDraft = ""
+                }
+                .disabled(!addressIsStored)
+                .pointerCursor(isEnabled: addressIsStored)
+            }
+        }
+    }
+
+    private var addressIsStored: Bool {
+        TomNetworkAllowlist.normalizedWebhookURL(tomRelayCoordinator.webhookURLString) != nil
+    }
+
+    private var caption: String {
+        if addressIsStored && tomRelayCoordinator.webhookKeyIsStored {
+            return "Saved. The address is not shown. The key stays in the Keychain."
+        }
+        return "Paste the address and the sender key. After you save, the address is not shown. The key stays in the Keychain."
+    }
+
+    private var canSave: Bool {
+        !addressDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !senderKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func save() {
+        let trimmedAddress = addressDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedAddress.isEmpty {
+            tomRelayCoordinator.webhookURLString = trimmedAddress
+        }
+        let trimmedKey = senderKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedKey.isEmpty {
+            tomRelayCoordinator.saveWebhookKey(trimmedKey)
+        }
+        addressDraft = ""
+        senderKeyDraft = ""
     }
 }

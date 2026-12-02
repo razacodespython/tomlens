@@ -54,7 +54,6 @@ struct TomLensStatusView: View {
     @ObservedObject var companionManager: CompanionManager
     @ObservedObject var tomRelayCoordinator: TomRelayCoordinator
     @ObservedObject private var chatGPTSignInService = ChatGPTSignInService.shared
-    @State private var webhookKeyDraft = ""
     @State private var askDraft = ""
 
     var body: some View {
@@ -125,7 +124,7 @@ struct TomLensStatusView: View {
                 .font(.caption)
                 .foregroundStyle(Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(TomLensStatusPresentation.trustDetail)
+            Text(TomLensStatusPresentation.trustDetail(mode: companionManager.tomLensMode))
                 .font(.caption)
                 .foregroundStyle(Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -322,39 +321,10 @@ struct TomLensStatusView: View {
                 .font(.caption)
                 .foregroundStyle(Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-
-            Text("Webhook URL")
-                .font(.callout)
-            TextField("https://", text: Binding(
-                get: { tomRelayCoordinator.webhookURLString },
-                set: { tomRelayCoordinator.webhookURLString = $0 }
-            ))
-            .textFieldStyle(.roundedBorder)
-
-            Text("Webhook key")
-                .font(.callout)
-            SecureField("Paste sender key", text: $webhookKeyDraft)
-                .textFieldStyle(.roundedBorder)
-                .privacySensitive()
-            Text(tomRelayCoordinator.webhookKeyIsStored
-                 ? TomRelayStatusPresentation.webhookKeyCaptionStored
-                 : TomRelayStatusPresentation.webhookKeyCaptionEmpty)
+            Text("Use Set on the Tom hookup row. A saved address is not shown.")
                 .font(.caption)
                 .foregroundStyle(Color.secondary)
-            HStack {
-                Button("Save key") {
-                    tomRelayCoordinator.saveWebhookKey(webhookKeyDraft)
-                    webhookKeyDraft = ""
-                }
-                .disabled(webhookKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .pointerCursor(isEnabled: !webhookKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                Button("Remove key") {
-                    tomRelayCoordinator.removeWebhookKey()
-                    webhookKeyDraft = ""
-                }
-                .disabled(!tomRelayCoordinator.webhookKeyIsStored)
-                .pointerCursor(isEnabled: tomRelayCoordinator.webhookKeyIsStored)
-            }
+                .fixedSize(horizontal: false, vertical: true)
 
             Text("Reply topic")
                 .font(.callout)

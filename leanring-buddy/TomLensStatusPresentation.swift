@@ -55,7 +55,19 @@ nonisolated enum TomLensStatusPresentation {
     static let readyHotkeyStatus = "Hold Control+Option+Z"
     /// The menu-bar trust sentence, repeated in the status window.
     static let trustTitle = "TomLens: a view-only trading tutor."
+    /// Note and Tutor hold the hotkey, so the trust line can say so.
     static let trustDetail = "It sees only the one window you pick, listens only while you hold the hotkey, and never clicks, types, or places orders."
+    /// Basic sends on a press. This line sits next to Press copy, so it does not say hold or listen.
+    static let basicTrustDetail = "It sees only the one window you pick, and never clicks, types, or places orders."
+
+    static func trustDetail(mode: TomLensMode) -> String {
+        switch mode {
+        case .basic:
+            return basicTrustDetail
+        case .note, .tutor:
+            return trustDetail
+        }
+    }
     static let permissionRevokedAfterUpdateNote = "If a permission shows revoked after an update, toggle TomLens off and on in System Settings, or click Reset."
     static let noWindowPickedLabel = "No window picked"
 

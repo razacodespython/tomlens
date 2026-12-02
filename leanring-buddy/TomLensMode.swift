@@ -154,11 +154,50 @@ nonisolated enum TomLensModePresentation {
             || message == couldNotCaptureWindowMessage
     }
 
+    /// Shown before a Basic, Note, or Ask Tom send when the hookup is missing.
+    /// The cap policy uses the same sentence, and the ask is not spent.
+    static let setTomHookupFirstMessage = "Set Tom hookup first."
+    static let signInToChatGPTFirstMessage = "Sign in to ChatGPT first."
+
+    /// Empty note, switch-off, and a missing window still win. A missing
+    /// hookup stops the send before capture so the ask is not spent.
+    static func messageBlockingWindowSend(
+        question: String,
+        isSwitchedOn: Bool,
+        windowIsPicked: Bool,
+        tomHookupIsSet: Bool
+    ) -> String? {
+        let trimmedQuestion = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedQuestion.isEmpty { return emptyNoteMessage }
+        if !isSwitchedOn { return TomRelayStatusPresentation.askBlockedMessage(.switchedOff) }
+        if !windowIsPicked { return pickWindowBeforeSendingMessage }
+        return messageBlockingTomHookup(tomHookupIsSet: tomHookupIsSet)
+    }
+
+    /// An empty question falls through to the cap policy, which rejects it
+    /// without spending an ask. A real question with no hookup stops here.
+    static func messageBlockingAskTom(question: String, tomHookupIsSet: Bool) -> String? {
+        let trimmedQuestion = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedQuestion.isEmpty { return nil }
+        return messageBlockingTomHookup(tomHookupIsSet: tomHookupIsSet)
+    }
+
+    static func messageBlockingTomHookup(tomHookupIsSet: Bool) -> String? {
+        tomHookupIsSet ? nil : setTomHookupFirstMessage
+    }
+
+    static func messageBlockingTutorHotkey(chatGPTIsSignedIn: Bool) -> String? {
+        chatGPTIsSignedIn ? nil : signInToChatGPTFirstMessage
+    }
+
     /// Hookup failures stay tied to Tom. In Tutor they are not a ChatGPT failure.
     static func visibleDeliveryStatus(message: String, mode: TomLensMode) -> String? {
         let trimmedMessage = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedMessage.isEmpty else { return nil }
         guard mode == .tutor, isTomHookupFailure(trimmedMessage) else { return trimmedMessage }
+        if trimmedMessage == setTomHookupFirstMessage {
+            return "Set Tom hookup first. Tutor still talks to ChatGPT."
+        }
         return "Tom hookup is not set, so nothing was sent. Tutor still talks to ChatGPT."
     }
 }
@@ -173,7 +212,23 @@ nonisolated struct TomLensPreflightRow: Equatable, Identifiable {
     let isReady: Bool
     /// Not ready, and this mode cannot do its job until it is.
     let blocksCurrentMode: Bool
-    let showsGrantButton: Bool
+    /// Opens an existing path. Nil when the row is already ready.
+    /// The title is a verb. It is never a stored address.
+    let action: TomLensPreflightAction?
+}
+
+nonisolated enum TomLensPreflightAction: Equatable {
+    case grantScreenContent
+    case setTomHookup
+    case signInToChatGPT
+
+    var title: String {
+        switch self {
+        case .grantScreenContent: return "Grant"
+        case .setTomHookup: return "Set"
+        case .signInToChatGPT: return "Sign in"
+        }
+    }
 }
 
 nonisolated enum TomLensPreflight {
@@ -198,7 +253,7 @@ nonisolated enum TomLensPreflight {
                 scope: "",
                 isReady: windowIsPicked,
                 blocksCurrentMode: !windowIsPicked,
-                showsGrantButton: false
+                action: nil
             ),
             TomLensPreflightRow(
                 id: "chatgpt",
@@ -207,7 +262,7 @@ nonisolated enum TomLensPreflight {
                 scope: "Tutor",
                 isReady: chatGPTIsSignedIn,
                 blocksCurrentMode: mode == .tutor && !chatGPTIsSignedIn,
-                showsGrantButton: false
+                action: chatGPTIsSignedIn ? nil : .signInToChatGPT
             ),
             TomLensPreflightRow(
                 id: "screen-content",
@@ -216,7 +271,7 @@ nonisolated enum TomLensPreflight {
                 scope: "",
                 isReady: screenContentIsGranted,
                 blocksCurrentMode: !screenContentIsGranted,
-                showsGrantButton: !screenContentIsGranted
+                action: screenContentIsGranted ? nil : .grantScreenContent
             ),
             TomLensPreflightRow(
                 id: "tom-hookup",
@@ -225,7 +280,7 @@ nonisolated enum TomLensPreflight {
                 scope: "Basic, Note, Ask Tom",
                 isReady: tomHookupIsSet,
                 blocksCurrentMode: (mode == .basic || mode == .note) && !tomHookupIsSet,
-                showsGrantButton: false
+                action: tomHookupIsSet ? nil : .setTomHookup
             ),
         ]
     }

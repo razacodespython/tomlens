@@ -181,7 +181,7 @@ struct CompanionPanelView: View {
                     .font(.system(size: 12, weight: .bold))
                     .foregroundColor(DS.Colors.textSecondary)
 
-                Text(TomLensStatusPresentation.trustDetail)
+                Text(TomLensStatusPresentation.trustDetail(mode: companionManager.tomLensMode))
                     .font(.system(size: 11))
                     .foregroundColor(DS.Colors.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -226,11 +226,6 @@ struct CompanionPanelView: View {
             microphonePermissionRow
 
             screenRecordingPermissionRow
-
-            if companionManager.hasScreenRecordingPermission {
-                screenContentPermissionRow
-            }
-
         }
     }
 
@@ -273,52 +268,6 @@ struct CompanionPanelView: View {
                     // attempt (auto-adds app to the list), then opens System Settings
                     // on subsequent attempts.
                     WindowPositionManager.requestScreenRecordingPermission()
-                }) {
-                    Text("Grant")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(DS.Colors.textOnAccent)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(
-                            Capsule()
-                                .fill(DS.Colors.accent)
-                        )
-                }
-                .buttonStyle(.plain)
-                .pointerCursor()
-            }
-        }
-        .padding(.vertical, 6)
-    }
-
-    private var screenContentPermissionRow: some View {
-        let isGranted = companionManager.hasScreenContentPermission
-        return HStack {
-            HStack(spacing: 8) {
-                Image(systemName: "eye")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(isGranted ? DS.Colors.textTertiary : DS.Colors.warning)
-                    .frame(width: 16)
-
-                Text("Screen Content")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(DS.Colors.textSecondary)
-            }
-
-            Spacer()
-
-            if isGranted {
-                HStack(spacing: 4) {
-                    Circle()
-                        .fill(DS.Colors.success)
-                        .frame(width: 6, height: 6)
-                    Text("Granted")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(DS.Colors.success)
-                }
-            } else {
-                Button(action: {
-                    companionManager.requestScreenContentPermission()
                 }) {
                     Text("Grant")
                         .font(.system(size: 11, weight: .semibold))
@@ -574,20 +523,15 @@ struct CompanionPanelView: View {
                     .frame(width: 16)
 
                 Text(companionManager.isTomLensSwitchedOn ? "TomLens is on" : "TomLens is off")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(DS.Colors.textSecondary)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(DS.Colors.textPrimary)
             }
 
             Spacer()
 
-            Toggle("", isOn: Binding(
-                get: { companionManager.isTomLensSwitchedOn },
-                set: { companionManager.setTomLensSwitchedOn($0) }
-            ))
-            .toggleStyle(.switch)
-            .labelsHidden()
-            .tint(DS.Colors.accent)
-            .pointerCursor()
+            TomLensMenuOnOffSwitch(isOn: companionManager.isTomLensSwitchedOn) { switchedOn in
+                companionManager.setTomLensSwitchedOn(switchedOn)
+            }
         }
         .padding(.vertical, 4)
     }
@@ -680,4 +624,33 @@ struct CompanionPanelView: View {
         }
     }
 
+}
+
+/// Menu-bar on/off control drawn in SwiftUI so the on state stays filled.
+/// The system switch in this dark panel was rendering as an empty track
+/// in the menu still even while the label said TomLens is on.
+private struct TomLensMenuOnOffSwitch: View {
+    var isOn: Bool
+    var setSwitchedOn: (Bool) -> Void
+
+    var body: some View {
+        Button {
+            setSwitchedOn(!isOn)
+        } label: {
+            ZStack(alignment: isOn ? .trailing : .leading) {
+                Capsule()
+                    .fill(isOn ? DS.Colors.accent : Color.white.opacity(0.16))
+                Capsule()
+                    .strokeBorder(Color.white.opacity(isOn ? 0 : 0.55), lineWidth: 1)
+                Circle()
+                    .fill(Color.white)
+                    .padding(3)
+            }
+            .frame(width: 40, height: 24)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .pointerCursor()
+        .accessibilityLabel(isOn ? "TomLens is on" : "TomLens is off")
+    }
 }

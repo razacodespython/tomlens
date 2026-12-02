@@ -80,6 +80,91 @@ struct TomLensModeTests {
         #expect(TomLensModePresentation.emptyNoteAcknowledgement == "An empty note is acknowledged and does not spend an ask.")
     }
 
+    @Test func basicTrustLineDoesNotSayHoldOrListen() {
+        let basicTrustLine = TomLensStatusPresentation.trustDetail(mode: .basic)
+        #expect(basicTrustLine == TomLensStatusPresentation.basicTrustDetail)
+        #expect(!basicTrustLine.localizedCaseInsensitiveContains("hold"))
+        #expect(!basicTrustLine.localizedCaseInsensitiveContains("listen"))
+        let noteTrustLine = TomLensStatusPresentation.trustDetail(mode: .note)
+        let tutorTrustLine = TomLensStatusPresentation.trustDetail(mode: .tutor)
+        #expect(noteTrustLine == TomLensStatusPresentation.trustDetail)
+        #expect(tutorTrustLine == TomLensStatusPresentation.trustDetail)
+        #expect(noteTrustLine.localizedCaseInsensitiveContains("hold"))
+        #expect(noteTrustLine.localizedCaseInsensitiveContains("listens"))
+        #expect(tutorTrustLine.localizedCaseInsensitiveContains("hold"))
+        #expect(tutorTrustLine.localizedCaseInsensitiveContains("listens"))
+    }
+
+    @Test func windowSendStopsForAMissingHookupBeforeAnAsk() {
+        let question = TomLensModePolicy.basicWindowQuestion
+        #expect(TomLensModePresentation.messageBlockingWindowSend(
+            question: "   ",
+            isSwitchedOn: true,
+            windowIsPicked: true,
+            tomHookupIsSet: false
+        ) == TomLensModePresentation.emptyNoteMessage)
+        #expect(TomLensModePresentation.messageBlockingWindowSend(
+            question: question,
+            isSwitchedOn: false,
+            windowIsPicked: true,
+            tomHookupIsSet: false
+        ) == TomRelayStatusPresentation.askBlockedMessage(.switchedOff))
+        #expect(TomLensModePresentation.messageBlockingWindowSend(
+            question: question,
+            isSwitchedOn: true,
+            windowIsPicked: false,
+            tomHookupIsSet: false
+        ) == TomLensModePresentation.pickWindowBeforeSendingMessage)
+        let missingHookup = TomLensModePresentation.messageBlockingWindowSend(
+            question: question,
+            isSwitchedOn: true,
+            windowIsPicked: true,
+            tomHookupIsSet: false
+        )
+        #expect(missingHookup == TomLensModePresentation.setTomHookupFirstMessage)
+        #expect(missingHookup == "Set Tom hookup first.")
+        #expect(TomLensModePresentation.messageBlockingWindowSend(
+            question: "Watch the open.",
+            isSwitchedOn: true,
+            windowIsPicked: true,
+            tomHookupIsSet: false
+        ) == TomLensModePresentation.setTomHookupFirstMessage)
+        #expect(TomLensModePresentation.messageBlockingWindowSend(
+            question: question,
+            isSwitchedOn: true,
+            windowIsPicked: true,
+            tomHookupIsSet: true
+        ) == nil)
+        #expect(TomLensModePresentation.messageBlockingTomHookup(tomHookupIsSet: false) == TomLensModePresentation.setTomHookupFirstMessage)
+        #expect(TomLensModePresentation.messageBlockingTomHookup(tomHookupIsSet: true) == nil)
+    }
+
+    @Test func askTomStopsForAMissingHookupWithoutReplacingAnEmptyQuestion() {
+        #expect(TomLensModePresentation.messageBlockingAskTom(question: "   ", tomHookupIsSet: false) == nil)
+        #expect(TomLensModePresentation.messageBlockingAskTom(question: "Review this window.", tomHookupIsSet: false) == "Set Tom hookup first.")
+        #expect(TomLensModePresentation.messageBlockingAskTom(question: "Review this window.", tomHookupIsSet: true) == nil)
+        let now = Date(timeIntervalSince1970: 10_000)
+        let missingDestination = TomRelayCapsPolicy.askBlock(
+            isSwitchedOn: true,
+            hasWebhookURL: false,
+            hasWebhookKey: false,
+            asksAlreadySent: 2,
+            lastAskAt: now.addingTimeInterval(-10),
+            question: TomLensModePolicy.basicWindowQuestion,
+            now: now
+        )
+        #expect(missingDestination == .missingWebhookURL)
+        #expect(TomRelayStatusPresentation.askBlockedMessage(.missingWebhookURL) == TomLensModePresentation.setTomHookupFirstMessage)
+        #expect(TomRelayStatusPresentation.askBlockedMessage(.missingWebhookKey) == TomLensModePresentation.setTomHookupFirstMessage)
+        #expect(!TomLensModePresentation.setTomHookupFirstMessage.localizedCaseInsensitiveContains("nothing was sent"))
+    }
+
+    @Test func tutorHotkeyStopsUntilChatGPTIsSignedIn() {
+        #expect(TomLensModePresentation.messageBlockingTutorHotkey(chatGPTIsSignedIn: false) == "Sign in to ChatGPT first.")
+        #expect(TomLensModePresentation.messageBlockingTutorHotkey(chatGPTIsSignedIn: true) == nil)
+        #expect(TomLensModePresentation.signInToChatGPTFirstMessage == "Sign in to ChatGPT first.")
+    }
+
     @Test func preflightNamesTheBlockersWithoutASecret() {
         let watchingLabel = TomLensStatusPresentation.watchingLabel(applicationName: "ChartWindow", windowTitle: "Chart")
         let tutorRows = TomLensPreflight.rows(
@@ -97,13 +182,19 @@ struct TomLensModeTests {
         #expect(tutorRows[1].detail == "Not signed in")
         #expect(tutorRows[1].scope == "Tutor")
         #expect(tutorRows[1].blocksCurrentMode)
+        #expect(tutorRows[1].action == .signInToChatGPT)
+        #expect(tutorRows[1].action?.title == "Sign in")
         #expect(tutorRows[2].detail == "Not granted")
-        #expect(tutorRows[2].showsGrantButton)
+        #expect(tutorRows[2].action == .grantScreenContent)
+        #expect(tutorRows[2].action?.title == "Grant")
         #expect(tutorRows[2].blocksCurrentMode)
         #expect(tutorRows[3].detail == "Not set")
         #expect(tutorRows[3].scope == "Basic, Note, Ask Tom")
         #expect(!tutorRows[3].blocksCurrentMode)
+        #expect(tutorRows[3].action == .setTomHookup)
+        #expect(tutorRows[3].action?.title == "Set")
         #expect(!tutorRows[3].detail.contains("http"))
+        #expect(!tutorRows[3].detail.contains("://"))
 
         let basicRows = TomLensPreflight.rows(
             mode: .basic,
@@ -115,10 +206,13 @@ struct TomLensModeTests {
         )
         #expect(basicRows[0].detail == "Not picked")
         #expect(basicRows[0].blocksCurrentMode)
+        #expect(basicRows[0].action == nil)
         #expect(!basicRows[1].blocksCurrentMode)
+        #expect(basicRows[1].action == .signInToChatGPT)
         #expect(basicRows[2].detail == "Granted")
-        #expect(!basicRows[2].showsGrantButton)
+        #expect(basicRows[2].action == nil)
         #expect(basicRows[3].blocksCurrentMode)
+        #expect(basicRows[3].action == .setTomHookup)
 
         let readyRows = TomLensPreflight.rows(
             mode: .note,
@@ -132,7 +226,9 @@ struct TomLensModeTests {
         #expect(readyRows[0].isReady && readyRows[1].isReady && readyRows[2].isReady && readyRows[3].isReady)
         #expect(!readyRows[0].blocksCurrentMode && !readyRows[1].blocksCurrentMode && !readyRows[2].blocksCurrentMode && !readyRows[3].blocksCurrentMode)
         #expect(readyRows[1].detail == "Signed in")
+        #expect(readyRows[1].action == nil)
         #expect(readyRows[3].detail == "Set")
+        #expect(readyRows[3].action == nil)
     }
 
     @Test func tomHookupIsSetOnlyWhenBothPiecesAreStored() {
@@ -149,8 +245,12 @@ struct TomLensModeTests {
         #expect(!TomLensModePresentation.shouldClearDeliveryStatus(message: missingDestination, newMode: .basic))
         #expect(!TomLensModePresentation.shouldClearDeliveryStatus(message: missingDestination, newMode: .note))
         let qualified = TomLensModePresentation.visibleDeliveryStatus(message: missingDestination, mode: .tutor)
-        #expect(qualified == "Tom hookup is not set, so nothing was sent. Tutor still talks to ChatGPT.")
+        #expect(qualified == "Set Tom hookup first. Tutor still talks to ChatGPT.")
         #expect(TomLensModePresentation.visibleDeliveryStatus(message: missingDestination, mode: .basic) == missingDestination)
+        let savedPayload = "Saved the payload. No webhook URL, so nothing was sent."
+        #expect(TomLensModePresentation.isTomHookupFailure(savedPayload))
+        #expect(TomLensModePresentation.shouldClearDeliveryStatus(message: savedPayload, newMode: .tutor))
+        #expect(TomLensModePresentation.visibleDeliveryStatus(message: savedPayload, mode: .tutor) == "Tom hookup is not set, so nothing was sent. Tutor still talks to ChatGPT.")
         #expect(TomLensModePresentation.visibleDeliveryStatus(message: "   ", mode: .tutor) == nil)
         #expect(TomLensModePresentation.shouldClearDeliveryStatus(message: TomLensModePresentation.pickWindowBeforeSendingMessage, newMode: .tutor))
         #expect(!TomLensModePresentation.shouldClearDeliveryStatus(message: "Tom is thinking…", newMode: .tutor))
