@@ -261,5 +261,7 @@ struct TomLensModeTests {
         #expect(!WindowInkOverlayPolicy.isClickThrough(isDrawEnabled: true))
         #expect(TomLensModePresentation.drawDetail(isDrawEnabled: false) == TomLensModePresentation.drawOffDetail)
         #expect(TomLensModePresentation.drawDetail(isDrawEnabled: true) == TomLensModePresentation.drawOnDetail)
+        #expect(TomLensModePresentation.drawOffDetail.contains("clicks pass through"))
+        #expect(TomLensModePresentation.drawOnDetail.contains("Control+Option+Escape"))
     }
 }

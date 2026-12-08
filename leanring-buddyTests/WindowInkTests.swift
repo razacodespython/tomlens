@@ -41,6 +41,67 @@ struct WindowInkTests {
         #expect(afterFar == [first, far])
     }
 
+    @Test func drawOffReleasesThePointerAndTheSwitchKeepsItOff() {
+        #expect(WindowInkOverlayPolicy.isClickThrough(isDrawEnabled: false))
+        #expect(!WindowInkOverlayPolicy.isClickThrough(isDrawEnabled: true))
+        #expect(!WindowInkOverlayPolicy.drawEnabled(afterSwitchOn: false, currentDrawEnabled: true))
+        #expect(!WindowInkOverlayPolicy.drawEnabled(afterSwitchOn: false, currentDrawEnabled: false))
+        #expect(WindowInkOverlayPolicy.drawEnabled(afterSwitchOn: true, currentDrawEnabled: true))
+        #expect(!WindowInkOverlayPolicy.drawEnabled(afterSwitchOn: true, currentDrawEnabled: false))
+    }
+
+    @Test func tomLensWindowsStayAboveTheInk() {
+        #expect(TomLensWindowLevelPolicy.menuBarPanel > TomLensWindowLevelPolicy.statusWindow)
+        #expect(TomLensWindowLevelPolicy.statusWindow > TomLensWindowLevelPolicy.inkOverlay)
+        #expect(TomLensWindowLevelPolicy.interfaceStaysAboveInk(interfaceLevel: TomLensWindowLevelPolicy.menuBarPanel))
+        #expect(TomLensWindowLevelPolicy.interfaceStaysAboveInk(interfaceLevel: TomLensWindowLevelPolicy.statusWindow))
+        #expect(!TomLensWindowLevelPolicy.interfaceStaysAboveInk(interfaceLevel: TomLensWindowLevelPolicy.inkOverlay))
+    }
+
+    @Test func canvasPublishesAreCappedUntilThePenLifts() {
+        #expect(!WindowInkRedrawPolicy.shouldPublishCanvas(secondsSinceLastPublish: 0.01, strokeJustEnded: false))
+        #expect(WindowInkRedrawPolicy.shouldPublishCanvas(secondsSinceLastPublish: 0.01, strokeJustEnded: true))
+        #expect(WindowInkRedrawPolicy.shouldPublishCanvas(secondsSinceLastPublish: 1, strokeJustEnded: false))
+        #expect(WindowInkRedrawPolicy.minimumSecondsBetweenCanvasPublishes >= (1.0 / 30.0) - 0.000_1)
+    }
+
+    @Test func crosshairIsSetOnce() {
+        #expect(WindowInkCursorPolicy.shouldChangeCursor(alreadyInstalled: false, shouldShowCrosshair: true))
+        #expect(!WindowInkCursorPolicy.shouldChangeCursor(alreadyInstalled: true, shouldShowCrosshair: true))
+        #expect(WindowInkCursorPolicy.shouldChangeCursor(alreadyInstalled: true, shouldShowCrosshair: false))
+        #expect(!WindowInkCursorPolicy.shouldChangeCursor(alreadyInstalled: false, shouldShowCrosshair: false))
+    }
+
+    @Test func frameFollowSkipsCaptureDuringAStrokeAndOrdersFrontOnce() {
+        #expect(!WindowInkFrameFollowPolicy.shouldQueryWindowFrame(isStrokeOpen: true))
+        #expect(WindowInkFrameFollowPolicy.shouldQueryWindowFrame(isStrokeOpen: false))
+        #expect(WindowInkFrameFollowPolicy.pollIntervalSeconds(isStrokeOpen: true) == WindowInkFrameFollowPolicy.whileStrokeOpenIntervalSeconds)
+        #expect(WindowInkFrameFollowPolicy.idleIntervalSeconds >= 1)
+        #expect(WindowInkFrameFollowPolicy.shouldOrderFront(hasOrderedFrontSinceShow: false))
+        #expect(!WindowInkFrameFollowPolicy.shouldOrderFront(hasOrderedFrontSinceShow: true))
+        let frame = CGRect(x: 10, y: 20, width: 300, height: 200)
+        let nudged = CGRect(x: 10.2, y: 20, width: 300, height: 200)
+        let moved = CGRect(x: 12, y: 20, width: 300, height: 200)
+        #expect(!WindowInkFrameFollowPolicy.shouldMovePanel(currentFrame: frame, liveFrame: nudged))
+        #expect(WindowInkFrameFollowPolicy.shouldMovePanel(currentFrame: frame, liveFrame: moved))
+        #expect(WindowInkFrameFollowPolicy.shouldMovePanel(currentFrame: nil, liveFrame: frame))
+    }
+
+    @Test func escapeShortcutsArePressOnlyAndDoNotUseThePushToTalkKey() {
+        #expect(TomLensEscapeShortcuts.action(forHotKeyIdentifier: TomLensEscapeShortcuts.turnDrawOffHotKeyIdentifier, eventIsPress: true) == .turnDrawOff)
+        #expect(TomLensEscapeShortcuts.action(forHotKeyIdentifier: TomLensEscapeShortcuts.openStatusHotKeyIdentifier, eventIsPress: true) == .openStatusWindow)
+        #expect(TomLensEscapeShortcuts.action(forHotKeyIdentifier: TomLensEscapeShortcuts.quitHotKeyIdentifier, eventIsPress: true) == .quitTomLens)
+        #expect(TomLensEscapeShortcuts.action(forHotKeyIdentifier: TomLensEscapeShortcuts.quitHotKeyIdentifier, eventIsPress: false) == nil)
+        #expect(TomLensEscapeShortcuts.action(forHotKeyIdentifier: 1, eventIsPress: true) == nil)
+        #expect(TomLensEscapeShortcuts.turnDrawOffVirtualKeyCode != BuddyPushToTalkShortcut.carbonVirtualKeyCode)
+        #expect(TomLensEscapeShortcuts.openStatusVirtualKeyCode != BuddyPushToTalkShortcut.carbonVirtualKeyCode)
+        #expect(TomLensEscapeShortcuts.quitVirtualKeyCode != BuddyPushToTalkShortcut.carbonVirtualKeyCode)
+        #expect(TomLensEscapeShortcuts.carbonModifierFlags == BuddyPushToTalkShortcut.carbonModifierFlags)
+        #expect(TomLensEscapeShortcuts.turnDrawOffLabel == "Control+Option+Escape")
+        #expect(TomLensEscapeShortcuts.openStatusLabel == "Control+Option+O")
+        #expect(TomLensEscapeShortcuts.quitLabel == "Control+Option+Q")
+    }
+
     @Test func twoPenColorsStayDistinct() {
         #expect(WindowInkColor.choices.count == 2)
         #expect(WindowInkColor.choices.map(\.name) == ["Amber", "Blue"])

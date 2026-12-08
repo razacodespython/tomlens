@@ -57,6 +57,7 @@ enum TomLensProofStills {
         addVisibleChartStrokes(companionManager)
         companionManager.setDrawEnabled(true)
         try? await Task.sleep(nanoseconds: 1_200_000_000)
+        recordPointer(companionManager, named: "05-draw", directory: directory)
         NotificationCenter.default.post(name: .clickyDismissPanel, object: nil)
         NSApp.windows.first { $0.identifier?.rawValue == "TomLensMenuBarPanel" }?.orderOut(nil)
         parkStatusWindowBesideChart()
@@ -67,7 +68,11 @@ enum TomLensProofStills {
         NotificationCenter.default.post(name: .clickyDismissPanel, object: nil)
         NSApp.windows.first { $0.identifier?.rawValue == "TomLensMenuBarPanel" }?.orderOut(nil)
         parkStatusWindowBesideChart()
+        recordPointer(companionManager, named: "06-draw-off", directory: directory)
         await checkpoint("06-draw-off", directory: directory, ordersMenuFront: false)
+        parkStatusWindowBesideChart()
+        recordPointer(companionManager, named: "07-shortcuts", directory: directory)
+        await checkpoint("07-shortcuts", directory: directory, ordersMenuFront: true)
         try? "done".write(to: directory.appendingPathComponent("done.txt"), atomically: true, encoding: .utf8)
     }
 
@@ -91,6 +96,15 @@ enum TomLensProofStills {
         }
         let listed = companionManager.pickableTradingWindows.map(\.menuLabel).joined(separator: " | ")
         return "not-picked screenRecording=\(companionManager.hasScreenRecordingPermission) listed=\(listed)"
+    }
+
+    /// clickThrough is the overlay's ignores-mouse flag. Draw on is false.
+    /// Draw off is true, and the stroke count stays so the marks are still there.
+    private static func recordPointer(_ companionManager: CompanionManager, named name: String, directory: URL) {
+        let inkWindow = NSApp.windows.first { $0.identifier?.rawValue == "TomLensInkOverlay" }
+        let clickThrough = inkWindow?.ignoresMouseEvents ?? true
+        let line = "clickThrough=\(clickThrough) drawEnabled=\(companionManager.isDrawEnabled) strokes=\(companionManager.windowInkModel.strokes.count)"
+        try? line.write(to: directory.appendingPathComponent("\(name)-pointer.txt"), atomically: true, encoding: .utf8)
     }
 
     private static func recordDeliveryMessage(_ companionManager: CompanionManager, named name: String, directory: URL) {

@@ -93,7 +93,8 @@ else
   echo "FAIL  TomLens must launch switched off"; failures=$((failures + 1))
 fi
 if rg -q 'NSWindow\(' leanring-buddy/TomLensStatusWindowController.swift \
-   && rg -q 'Open TomLens' leanring-buddy/CompanionPanelView.swift; then
+   && rg -q 'openTomLensButtonTitle' leanring-buddy/CompanionPanelView.swift \
+   && rg -q 'Open TomLens' leanring-buddy/TomLensStatusPresentation.swift; then
   echo "ok    status window is a normal NSWindow opened from the panel"
 else
   echo "FAIL  status window must be an NSWindow with an Open TomLens button"; failures=$((failures + 1))
@@ -248,12 +249,12 @@ python3 - "$PROJECT_FILE" <<'PY' || failures=$((failures + 1))
 import re, sys
 text = open(sys.argv[1]).read()
 versions = re.findall(r'MARKETING_VERSION = ([0-9.]+);', text)
-if not versions or set(versions) != {"0.1.9"}:
-    print(f"FAIL  MARKETING_VERSION must be 0.1.9 in every slot (found {versions})")
+if not versions or set(versions) != {"0.1.10"}:
+    print(f"FAIL  MARKETING_VERSION must be 0.1.10 in every slot (found {versions})")
     sys.exit(1)
-print(f"ok    MARKETING_VERSION is 0.1.9 ({len(versions)} slots)")
+print(f"ok    MARKETING_VERSION is 0.1.10 ({len(versions)} slots)")
 PY
-require "version fallback is 0.1.9" 'as\? String \?\? "0\.1\.9"' leanring-buddy/CompanionManager.swift
+require "version fallback is 0.1.10" 'as\? String \?\? "0\.1\.10"' leanring-buddy/CompanionManager.swift
 require "mode defaults to tutor" 'defaultMode = TomLensMode\.tutor' leanring-buddy/TomLensMode.swift
 require "basic hotkey sends the window" 'case \.basic: return \.sendWindowToTom' leanring-buddy/TomLensMode.swift
 require "note hotkey records" 'case \.note: return \.recordNote' leanring-buddy/TomLensMode.swift
@@ -265,6 +266,24 @@ require "speech rate band ends at 1.30" 'maximumRateMultiplier = 1\.30' leanring
 require "ink overlay click-through follows Draw" 'ignoresMouseEvents = WindowInkOverlayPolicy\.isClickThrough' leanring-buddy/PickedWindowInkOverlay.swift
 require "draw launches off" 'var isDrawEnabled = false' leanring-buddy/CompanionManager.swift
 require "screenshots composite ink" 'imageByDrawingInk' leanring-buddy/CompanionScreenCaptureUtility.swift
+
+echo "== 0.1.10: Draw off releases the pointer =="
+require "escape shortcuts use Carbon hot keys" 'RegisterEventHotKey' leanring-buddy/TomLensEscapeShortcutMonitor.swift
+require "draw off shortcut is labeled" 'Control\+Option\+Escape' leanring-buddy/TomLensStatusPresentation.swift
+require "open shortcut is labeled" 'Control\+Option\+O' leanring-buddy/TomLensStatusPresentation.swift
+require "quit shortcut is labeled" 'Control\+Option\+Q' leanring-buddy/TomLensStatusPresentation.swift
+require "switch off forces Draw off" 'drawEnabled\(afterSwitchOn:' leanring-buddy/CompanionManager.swift
+require "ink click-through is applied on release" 'isClickThrough\(isDrawEnabled: false\)' leanring-buddy/PickedWindowInkOverlay.swift
+require "frame follow does not query during a stroke" 'shouldQueryWindowFrame' leanring-buddy/PickedWindowInkOverlay.swift
+python3 - <<'PY' || failures=$((failures + 1))
+import pathlib, sys
+text = pathlib.Path("leanring-buddy/PickedWindowInkOverlay.swift").read_text()
+count = text.count("orderFrontRegardless")
+if count != 1:
+    print(f"FAIL  ink overlay must order front once per show, found {count}")
+    sys.exit(1)
+print("ok    ink overlay orders front once per show")
+PY
 
 echo "== M0: deployment target >= 14.2 =="
 python3 - "$PROJECT_FILE" <<'PY' || failures=$((failures + 1))

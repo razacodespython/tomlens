@@ -96,6 +96,10 @@ final class CompanionManager: ObservableObject {
     @Published private(set) var isDrawEnabled = false
     let windowInkModel = WindowInkModel()
     private lazy var pickedWindowInkOverlay = PickedWindowInkOverlayController(inkModel: windowInkModel)
+    /// Draw off, Open, and Quit. Registered for the whole run so they still
+    /// fire while the ink overlay has the pointer. Push-to-talk stays tied to the switch.
+    let escapeShortcutMonitor = TomLensEscapeShortcutMonitor()
+    @Published private(set) var escapeShortcutRegistrationFailureMessage: String?
     @Published var speechRateMultiplier: Double = TomSpeechVoicePolicy.storedRateMultiplier(
         rawValue: UserDefaults.standard.object(forKey: TomSpeechVoicePolicy.rateDefaultsKey) as? Double
     ) {
@@ -199,8 +203,30 @@ final class CompanionManager: ObservableObject {
     }
 
     func setDrawEnabled(_ isDrawEnabled: Bool) {
-        self.isDrawEnabled = isDrawEnabled
+        if !isDrawEnabled {
+            forceDrawOff()
+            refreshPickedWindowInkOverlay()
+            return
+        }
+        guard !self.isDrawEnabled else { return }
+        self.isDrawEnabled = true
         refreshPickedWindowInkOverlay()
+    }
+
+    /// Releases the pen immediately. Marks stay until a later clear or hide.
+    /// Switching TomLens off uses this too, so Draw cannot stay on underneath.
+    private func forceDrawOff() {
+        isDrawEnabled = WindowInkOverlayPolicy.drawEnabled(afterSwitchOn: false, currentDrawEnabled: isDrawEnabled)
+        windowInkModel.isOverlayAcceptingPen = false
+        windowInkModel.endStroke()
+        pickedWindowInkOverlay.releasePointer()
+    }
+
+    /// Menu Quit and Control+Option+Q. The pointer is released before the
+    /// process exits, so a slow quit cannot leave the overlay in the way.
+    func quitTomLens() {
+        forceDrawOff()
+        NSApp.terminate(nil)
     }
 
     func clearWindowInk() {
@@ -215,6 +241,10 @@ final class CompanionManager: ObservableObject {
 
     func setTomLensSwitchedOn(_ switchedOn: Bool) {
         guard switchedOn != isTomLensSwitchedOn else { return }
+        if !switchedOn {
+            // Before the switch flips, so a slow teardown cannot keep the pen.
+            forceDrawOff()
+        }
         isTomLensSwitchedOn = switchedOn
 
         if switchedOn {
@@ -268,6 +298,8 @@ final class CompanionManager: ObservableObject {
         bindVoiceStateObservation()
         bindAudioPowerLevel()
         bindShortcutTransitions()
+        bindEscapeShortcuts()
+        registerEscapeShortcuts()
         tutorEventMonitor.inkStrokes = { [weak self] in
             self?.windowInkModel.strokes ?? []
         }
@@ -286,6 +318,28 @@ final class CompanionManager: ObservableObject {
     private func unregisterPushToTalkHotKey() {
         globalPushToTalkShortcutMonitor.stop()
         pushToTalkRegistrationFailureMessage = nil
+    }
+
+    private func bindEscapeShortcuts() {
+        escapeShortcutMonitor.onPressed = { [weak self] shortcut in
+            self?.handleEscapeShortcut(shortcut)
+        }
+    }
+
+    private func registerEscapeShortcuts() {
+        escapeShortcutMonitor.start()
+        escapeShortcutRegistrationFailureMessage = escapeShortcutMonitor.registrationFailureMessage
+    }
+
+    private func handleEscapeShortcut(_ shortcut: TomLensEscapeShortcutKind) {
+        switch shortcut {
+        case .turnDrawOff:
+            setDrawEnabled(false)
+        case .openStatusWindow:
+            NotificationCenter.default.post(name: .tomLensShowStatusWindow, object: nil)
+        case .quitTomLens:
+            quitTomLens()
+        }
     }
 
     /// One "What do you see?" turn against the picked window. Counts toward
@@ -352,8 +406,12 @@ final class CompanionManager: ObservableObject {
     }
 
     func stop() {
+        escapeShortcutMonitor.stop()
+        escapeShortcutRegistrationFailureMessage = nil
         if isTomLensSwitchedOn {
             setTomLensSwitchedOn(false)
+        } else {
+            forceDrawOff()
         }
         unregisterPushToTalkHotKey()
         tutorEventMonitor.stop()
@@ -1060,7 +1118,7 @@ final class CompanionManager: ObservableObject {
             sessionIdentifier: identifier,
             startedAt: startedAt,
             endedAt: endedAt,
-            appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.9",
+            appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.10",
             pickedWindowApplicationName: pickedTradingWindow?.applicationName,
             pickedWindowTitle: pickedTradingWindow?.windowTitle,
             transcript: relayTranscript,

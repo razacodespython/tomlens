@@ -16,22 +16,30 @@ import SwiftUI
 
 @MainActor
 final class WindowInkModel: ObservableObject {
-    @Published private(set) var strokes: [WindowInkStroke] = []
+    /// Not published on every sample. The canvas hears objectWillChange at
+    /// most 30 times a second, and again when the pen lifts.
+    private(set) var strokes: [WindowInkStroke] = []
     @Published var selectedColor: WindowInkColor = .amber
     /// Mirrors the Draw toggle so the canvas, created once, hears later changes.
     @Published var isOverlayAcceptingPen = false
     private(set) var isStrokeOpen = false
+    private var lastCanvasPublishTime: TimeInterval = 0
 
     var hasInk: Bool { !strokes.isEmpty }
 
-    func beginStroke(at sample: WindowInkSample) {
+    func beginStroke(at sample: WindowInkSample, now: TimeInterval = Date().timeIntervalSinceReferenceDate) {
+        let hadInk = hasInk
         strokes.append(WindowInkStroke(color: selectedColor, samples: [sample]))
         isStrokeOpen = true
+        publishCanvas(now: now, strokeJustEnded: true)
+        if !hadInk {
+            objectWillChange.send()
+        }
     }
 
-    func extendStroke(at sample: WindowInkSample) {
+    func extendStroke(at sample: WindowInkSample, now: TimeInterval = Date().timeIntervalSinceReferenceDate) {
         guard isStrokeOpen, !strokes.isEmpty else {
-            beginStroke(at: sample)
+            beginStroke(at: sample, now: now)
             return
         }
         var stroke = strokes[strokes.count - 1]
@@ -39,27 +47,45 @@ final class WindowInkModel: ObservableObject {
         guard updatedSamples.count != stroke.samples.count else { return }
         stroke.samples = updatedSamples
         strokes[strokes.count - 1] = stroke
+        publishCanvas(now: now, strokeJustEnded: false)
     }
 
-    func endStroke() {
+    func endStroke(now: TimeInterval = Date().timeIntervalSinceReferenceDate) {
+        guard isStrokeOpen else { return }
         isStrokeOpen = false
+        publishCanvas(now: now, strokeJustEnded: true)
     }
 
     func clear() {
+        let hadInk = hasInk
         strokes = []
         isStrokeOpen = false
+        publishCanvas(now: Date().timeIntervalSinceReferenceDate, strokeJustEnded: true)
+        if hadInk {
+            objectWillChange.send()
+        }
+    }
+
+    private func publishCanvas(now: TimeInterval, strokeJustEnded: Bool) {
+        let secondsSinceLastPublish = now - lastCanvasPublishTime
+        guard WindowInkRedrawPolicy.shouldPublishCanvas(
+            secondsSinceLastPublish: secondsSinceLastPublish,
+            strokeJustEnded: strokeJustEnded
+        ) else { return }
+        lastCanvasPublishTime = now
+        objectWillChange.send()
     }
 }
 
 @MainActor
 final class PickedWindowInkOverlayController {
-    static let frameFollowIntervalSeconds: TimeInterval = 0.5
-
     private let inkModel: WindowInkModel
-    private var overlayPanel: NSPanel?
+    private var overlayPanel: InkDrawingPanel?
     private var frameFollowTask: Task<Void, Never>?
     private var pickedSelection: PickedTradingWindowSelection?
     private var isDrawEnabled = false
+    private var hasOrderedFrontSinceShow = false
+    private var lastLiveFrame: CGRect?
 
     init(inkModel: WindowInkModel) {
         self.inkModel = inkModel
@@ -78,19 +104,51 @@ final class PickedWindowInkOverlayController {
         }
         let panel = overlayPanel ?? makeOverlayPanel()
         overlayPanel = panel
-        // True while Draw is off. Draw on passes false so the stroke cannot fall through.
+        // Click-through while Draw is off, applied before the panel is ordered in.
+        panel.acceptsKeyForDrawing = isDrawEnabled
         panel.ignoresMouseEvents = WindowInkOverlayPolicy.isClickThrough(isDrawEnabled: isDrawEnabled)
+        if let immediateFrame = TomLensProofStills.chartFrame() ?? lastLiveFrame,
+           WindowInkFrameFollowPolicy.shouldMovePanel(currentFrame: panel.frame, liveFrame: immediateFrame) {
+            panel.setFrame(immediateFrame, display: true)
+        }
+        orderInkFrontIfNeeded(panel)
         if frameFollowTask == nil {
             startFollowing()
+        }
+    }
+
+    /// Draw off and switch-off call this before any later teardown. The panel
+    /// stops taking the pointer immediately. Marks stay until hide or clear.
+    func releasePointer() {
+        isDrawEnabled = false
+        inkModel.isOverlayAcceptingPen = false
+        inkModel.endStroke()
+        guard let panel = overlayPanel else { return }
+        panel.acceptsKeyForDrawing = false
+        panel.ignoresMouseEvents = WindowInkOverlayPolicy.isClickThrough(isDrawEnabled: false)
+        if panel.isKeyWindow {
+            panel.resignKey()
         }
     }
 
     func hide() {
         frameFollowTask?.cancel()
         frameFollowTask = nil
+        hasOrderedFrontSinceShow = false
         inkModel.isOverlayAcceptingPen = false
+        inkModel.endStroke()
+        overlayPanel?.acceptsKeyForDrawing = false
         overlayPanel?.ignoresMouseEvents = true
+        if overlayPanel?.isKeyWindow == true {
+            overlayPanel?.resignKey()
+        }
         overlayPanel?.orderOut(nil)
+    }
+
+    private func orderInkFrontIfNeeded(_ panel: NSPanel) {
+        guard WindowInkFrameFollowPolicy.shouldOrderFront(hasOrderedFrontSinceShow: hasOrderedFrontSinceShow) else { return }
+        panel.orderFrontRegardless()
+        hasOrderedFrontSinceShow = true
     }
 
     private func startFollowing() {
@@ -98,18 +156,24 @@ final class PickedWindowInkOverlayController {
         frameFollowTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                let liveFrame = await self.currentFrame()
-                guard !Task.isCancelled else { return }
-                guard let liveFrame else {
-                    self.hide()
-                    return
+                // A stroke owns the pointer, so the picked window cannot move.
+                // Skip the ScreenCaptureKit listing until the pen lifts.
+                if WindowInkFrameFollowPolicy.shouldQueryWindowFrame(isStrokeOpen: self.inkModel.isStrokeOpen) {
+                    let liveFrame = await self.currentFrame()
+                    guard !Task.isCancelled else { return }
+                    guard let liveFrame else {
+                        self.hide()
+                        return
+                    }
+                    self.lastLiveFrame = liveFrame
+                    self.overlayPanel?.ignoresMouseEvents = WindowInkOverlayPolicy.isClickThrough(isDrawEnabled: self.isDrawEnabled)
+                    if let panel = self.overlayPanel,
+                       WindowInkFrameFollowPolicy.shouldMovePanel(currentFrame: panel.frame, liveFrame: liveFrame) {
+                        panel.setFrame(liveFrame, display: true)
+                    }
                 }
-                self.overlayPanel?.ignoresMouseEvents = WindowInkOverlayPolicy.isClickThrough(isDrawEnabled: self.isDrawEnabled)
-                if self.overlayPanel?.frame != liveFrame {
-                    self.overlayPanel?.setFrame(liveFrame, display: true)
-                }
-                self.overlayPanel?.orderFrontRegardless()
-                try? await Task.sleep(nanoseconds: UInt64(Self.frameFollowIntervalSeconds * 1_000_000_000))
+                let interval = WindowInkFrameFollowPolicy.pollIntervalSeconds(isStrokeOpen: self.inkModel.isStrokeOpen)
+                try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
             }
         }
     }
@@ -131,7 +195,7 @@ final class PickedWindowInkOverlayController {
         return CompanionScreenCaptureUtility.appKitFrame(fromScreenCaptureKitFrame: liveWindow.frame)
     }
 
-    private func makeOverlayPanel() -> NSPanel {
+    private func makeOverlayPanel() -> InkDrawingPanel {
         let panel = InkDrawingPanel(
             contentRect: .zero,
             styleMask: [.borderless, .nonactivatingPanel],
@@ -141,7 +205,7 @@ final class PickedWindowInkOverlayController {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
-        panel.level = .floating
+        panel.level = NSWindow.Level(rawValue: TomLensWindowLevelPolicy.inkOverlay)
         // Readable by a desktop screenshot so the pen is visible on the chart.
         // The single-window capture still does not include this panel; ink is
         // composited onto that JPEG. The model-hint overlay stays excluded.
@@ -155,14 +219,17 @@ final class PickedWindowInkOverlayController {
     }
 }
 
-/// Can become key so a drag draws, and never becomes main, so it does not take over the desktop.
+/// Can become key only while Draw is on, so a drag draws. Draw off resigns
+/// key. It never becomes main, so it does not take over the desktop.
 private final class InkDrawingPanel: NSPanel {
-    override var canBecomeKey: Bool { true }
+    var acceptsKeyForDrawing = false
+    override var canBecomeKey: Bool { acceptsKeyForDrawing }
     override var canBecomeMain: Bool { false }
 }
 
 private struct PickedWindowInkCanvas: View {
     @ObservedObject var inkModel: WindowInkModel
+    @State private var crosshairInstalled = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -190,16 +257,34 @@ private struct PickedWindowInkCanvas: View {
             }
             .gesture(drawGesture(canvasSize: geometry.size))
             .onContinuousHover { phase in
-                guard inkModel.isOverlayAcceptingPen else { return }
                 switch phase {
                 case .active:
-                    NSCursor.crosshair.set()
+                    updateCursor(shouldShowCrosshair: inkModel.isOverlayAcceptingPen)
                 case .ended:
-                    NSCursor.arrow.set()
+                    updateCursor(shouldShowCrosshair: false)
+                }
+            }
+            .onChange(of: inkModel.isOverlayAcceptingPen) { _, isAcceptingPen in
+                if !isAcceptingPen {
+                    updateCursor(shouldShowCrosshair: false)
                 }
             }
         }
         .allowsHitTesting(inkModel.isOverlayAcceptingPen)
+    }
+
+    /// Sets the crosshair once. Repeating it on every move churns the cursor.
+    private func updateCursor(shouldShowCrosshair: Bool) {
+        guard WindowInkCursorPolicy.shouldChangeCursor(
+            alreadyInstalled: crosshairInstalled,
+            shouldShowCrosshair: shouldShowCrosshair
+        ) else { return }
+        crosshairInstalled = shouldShowCrosshair
+        if shouldShowCrosshair {
+            NSCursor.crosshair.set()
+        } else {
+            NSCursor.arrow.set()
+        }
     }
 
     private func drawGesture(canvasSize: CGSize) -> some Gesture {

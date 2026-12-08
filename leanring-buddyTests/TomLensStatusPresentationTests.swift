@@ -34,6 +34,16 @@ struct TomLensStatusPresentationTests {
         #expect(TomLensStatusPresentation.watchingLabel(applicationName: "Tradovate Trader", windowTitle: "MNQ") == "Watching: Tradovate Trader – MNQ")
     }
 
+    @Test func escapeShortcutsAreLabeledForTheStatusWindow() {
+        #expect(TomLensStatusPresentation.escapeShortcutSummary.contains(TomLensStatusPresentation.drawOffShortcutLabel))
+        #expect(TomLensStatusPresentation.escapeShortcutSummary.contains("Control+Option+O"))
+        #expect(TomLensStatusPresentation.escapeShortcutSummary.contains("Control+Option+Q"))
+        #expect(TomLensStatusPresentation.openTomLensButtonTitle.contains("Open TomLens"))
+        #expect(TomLensStatusPresentation.openTomLensButtonTitle.contains("Control+Option+O"))
+        #expect(TomLensStatusPresentation.quitTomLensButtonTitle.contains("Quit TomLens"))
+        #expect(TomLensStatusPresentation.quitTomLensButtonTitle.contains("Control+Option+Q"))
+    }
+
     @Test func hotkeyStatusPrefersARegistrationFailure() {
         #expect(TomLensStatusPresentation.hotkeyStatus(registrationFailureMessage: nil) == "Hold Control+Option+Z")
         #expect(TomLensStatusPresentation.hotkeyStatus(registrationFailureMessage: "") == "Hold Control+Option+Z")

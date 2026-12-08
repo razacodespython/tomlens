@@ -210,7 +210,8 @@ final class MenuBarPanelManager: NSObject {
         )
 
         menuBarPanel.isFloatingPanel = true
-        menuBarPanel.level = .floating
+        // Above the ink overlay, so Quit, Open, and the Draw switch stay clickable.
+        menuBarPanel.level = NSWindow.Level(rawValue: TomLensWindowLevelPolicy.menuBarPanel)
         menuBarPanel.isOpaque = false
         menuBarPanel.backgroundColor = .clear
         menuBarPanel.hasShadow = false

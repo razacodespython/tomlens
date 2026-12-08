@@ -85,7 +85,7 @@ nonisolated enum TomLensModePresentation {
     static let pickWindowBeforeSendingMessage = "Pick a window before sending it to Tom."
     static let sendingWindowMessage = "Sending the window to Tom…"
     static let couldNotCaptureWindowMessage = "Couldn't capture the picked window."
-    static let drawOnDetail = "Draw is on. The pen stays on the picked window and does not pass through."
+    static let drawOnDetail = "Draw is on. The pen stays on the picked window and does not pass through. Control+Option+Escape turns Draw off."
     static let drawOffDetail = "Draw is off. Marks stay visible and clicks pass through to the window."
 
     static func fieldPrompt(mode: TomLensMode) -> String {

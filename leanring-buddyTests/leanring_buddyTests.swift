@@ -46,4 +46,12 @@ struct leanring_buddyTests {
         #expect(BuddyPushToTalkShortcut.carbonVirtualKeyCode == UInt32(kVK_ANSI_Z))
         #expect(BuddyPushToTalkShortcut.carbonModifierFlags == UInt32(controlKey | optionKey))
     }
+
+    @Test func escapeShortcutRawValuesMatchCarbonConstants() {
+        #expect(TomLensEscapeShortcuts.turnDrawOffVirtualKeyCode == UInt32(kVK_Escape))
+        #expect(TomLensEscapeShortcuts.openStatusVirtualKeyCode == UInt32(kVK_ANSI_O))
+        #expect(TomLensEscapeShortcuts.quitVirtualKeyCode == UInt32(kVK_ANSI_Q))
+        #expect(TomLensEscapeShortcuts.carbonModifierFlags == UInt32(controlKey | optionKey))
+        #expect(TomLensEscapeShortcuts.turnDrawOffVirtualKeyCode != BuddyPushToTalkShortcut.carbonVirtualKeyCode)
+    }
 }

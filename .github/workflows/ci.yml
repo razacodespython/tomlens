@@ -178,7 +178,7 @@ jobs:
             echo "timed out waiting for $name" >&2
             return 1
           }
-          for step in 01-tutor-status 02-basic-send 03-note-send 04-tutor 05-draw 06-draw-off; do
+          for step in 01-tutor-status 02-basic-send 03-note-send 04-tutor 05-draw 06-draw-off 07-shortcuts; do
             wait_step "$step"
           done
           for _ in $(seq 1 40); do
@@ -192,8 +192,17 @@ jobs:
           test -s "$proof_dir/03-note-send-status.png"
           test -s "$proof_dir/04-tutor-status.png"
           test -s "$proof_dir/05-draw-overlay.png"
+          test -s "$proof_dir/05-draw-chart.png"
           test -s "$proof_dir/06-draw-off-screen.png"
           test -s "$proof_dir/06-draw-off-chart.png"
+          test -s "$proof_dir/06-draw-off-status.png"
+          test -s "$proof_dir/07-shortcuts-status.png"
+          test -s "$proof_dir/07-shortcuts-menu.png"
+          grep -F "clickThrough=false" "$proof_dir/05-draw-pointer.txt"
+          grep -F "strokes=4" "$proof_dir/05-draw-pointer.txt"
+          grep -F "clickThrough=true" "$proof_dir/06-draw-off-pointer.txt"
+          grep -F "drawEnabled=false" "$proof_dir/06-draw-off-pointer.txt"
+          grep -F "strokes=4" "$proof_dir/06-draw-off-pointer.txt"
           grep -F "Set Tom hookup first." "$proof_dir/02-basic-send-message.txt"
           grep -F "Set Tom hookup first." "$proof_dir/03-note-send-message.txt"
           if grep -F "nothing was sent" "$proof_dir/02-basic-send-message.txt" "$proof_dir/03-note-send-message.txt" "$proof_dir/04-tutor-message.txt"; then
