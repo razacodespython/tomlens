@@ -76,4 +76,72 @@ nonisolated enum WindowInkOverlayPolicy {
     static func isClickThrough(isDrawEnabled: Bool) -> Bool {
         !isDrawEnabled
     }
+
+    /// The visible on/off switch forces Draw off. Turning the switch back on
+    /// must not recapture the pointer by itself.
+    static func drawEnabled(afterSwitchOn isSwitchedOn: Bool, currentDrawEnabled: Bool) -> Bool {
+        guard isSwitchedOn else { return false }
+        return currentDrawEnabled
+    }
+}
+
+/// TomLens windows that must stay clickable while the pen has the pointer.
+/// Raw values match NSWindow.Level: ink is floating (above a normal trading
+/// window), and the status window and menu bar sit above the ink.
+nonisolated enum TomLensWindowLevelPolicy {
+    static let inkOverlay = 3
+    static let statusWindow = 4
+    static let menuBarPanel = 5
+
+    static func interfaceStaysAboveInk(interfaceLevel: Int, inkLevel: Int = inkOverlay) -> Bool {
+        interfaceLevel > inkLevel
+    }
+}
+
+nonisolated enum WindowInkRedrawPolicy {
+    /// A drag must not rebuild the canvas on every pointer event.
+    static let minimumSecondsBetweenCanvasPublishes = 1.0 / 30.0
+
+    static func shouldPublishCanvas(secondsSinceLastPublish: TimeInterval, strokeJustEnded: Bool) -> Bool {
+        if strokeJustEnded { return true }
+        return secondsSinceLastPublish >= minimumSecondsBetweenCanvasPublishes
+    }
+}
+
+nonisolated enum WindowInkCursorPolicy {
+    /// The crosshair is set once when the pen turns on. Later moves must not
+    /// set it again; that cursor churn is what made Draw feel stuck.
+    static func shouldChangeCursor(alreadyInstalled: Bool, shouldShowCrosshair: Bool) -> Bool {
+        alreadyInstalled != shouldShowCrosshair
+    }
+}
+
+nonisolated enum WindowInkFrameFollowPolicy {
+    /// The picked window is not dragged while a stroke owns the pointer.
+    /// Polling ScreenCaptureKit, and ordering the panel front, on a tighter
+    /// interval is what lagged the Mac.
+    static let idleIntervalSeconds: TimeInterval = 1.5
+    static let whileStrokeOpenIntervalSeconds: TimeInterval = 0.25
+
+    static func shouldQueryWindowFrame(isStrokeOpen: Bool) -> Bool {
+        !isStrokeOpen
+    }
+
+    static func pollIntervalSeconds(isStrokeOpen: Bool) -> TimeInterval {
+        isStrokeOpen ? whileStrokeOpenIntervalSeconds : idleIntervalSeconds
+    }
+
+    static func shouldMovePanel(currentFrame: CGRect?, liveFrame: CGRect) -> Bool {
+        guard let currentFrame else { return true }
+        let originMoved = abs(currentFrame.origin.x - liveFrame.origin.x) >= 0.5
+            || abs(currentFrame.origin.y - liveFrame.origin.y) >= 0.5
+        let sizeChanged = abs(currentFrame.size.width - liveFrame.size.width) >= 0.5
+            || abs(currentFrame.size.height - liveFrame.size.height) >= 0.5
+        return originMoved || sizeChanged
+    }
+
+    /// One order-front when the panel is shown. Repeating it covers the menu.
+    static func shouldOrderFront(hasOrderedFrontSinceShow: Bool) -> Bool {
+        !hasOrderedFrontSinceShow
+    }
 }

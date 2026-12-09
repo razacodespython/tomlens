@@ -69,7 +69,25 @@ The status window changes from **Idle** to **Listening** (with a microphone leve
 
 **Test** sends one “What do you see?” question about the window you picked. It uses one of the 40 calls allowed each hour. **Open journal folder** shows the notes on your Mac.
 
-TomLens answers out loud and may draw a short hint on top of the window you picked. The drawing ignores clicks, so it never gets in the way of the trading app.
+TomLens answers out loud and may draw a short hint on top of the window you picked. That hint ignores clicks, so it never gets in the way of the trading app.
+
+## Draw
+
+Draw is off until you turn it on. The pen covers only the one window you picked.
+
+1. Turn **Draw** on with the switch in the status window or the menu bar.
+2. Amber and blue pick the pen color. **Clear** removes the marks.
+3. **Control+Option+Escape** turns Draw off. The marks stay, and clicks pass through to the trading window again.
+4. Turning the TomLens switch off also turns Draw off and releases the pen.
+
+## If the pen is in the way
+
+These work even while Draw is on. They are the same kind of shortcut as Control+Option+Z. They do not need Accessibility or Input Monitoring.
+
+- **Control+Option+Escape** turns Draw off.
+- **Control+Option+O** opens the TomLens status window.
+- **Control+Option+Q** quits TomLens.
+- The menu-bar icon still opens the panel. **Quit TomLens (Control+Option+Q)** is at the bottom. **Open TomLens (Control+Option+O)** reopens the status window.
 
 ## 8. Where notes are saved
 
@@ -89,7 +107,7 @@ The same **Update TomLens…** button is on the status window.
 
 ## Turn it off
 
-Flip the switch back to **TomLens is off**, or quit the app from the menu bar icon. Off stops the hotkey, the microphone, window capture, ChatGPT calls, and the reply stream. Switching off also sends the session to Tom when a webhook URL is saved.
+Flip the switch back to **TomLens is off**, or quit with **Control+Option+Q**, or choose **Quit TomLens (Control+Option+Q)** from the menu bar icon. Off stops the hotkey, the microphone, window capture, ChatGPT calls, and the reply stream, and it turns Draw off so the pen releases the pointer. Switching off also sends the session to Tom when a webhook URL is saved.
 
 ## Ask Tom
 

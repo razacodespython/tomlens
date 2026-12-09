@@ -68,6 +68,13 @@ nonisolated enum TomLensStatusPresentation {
             return trustDetail
         }
     }
+    static let drawOffShortcutLabel = "Draw off: Control+Option+Escape"
+    static let openTomLensShortcutLabel = "Open TomLens: Control+Option+O"
+    static let quitShortcutLabel = "Quit: Control+Option+Q"
+    /// One line for the status window and the menu bar, so the way out is visible while Draw is on.
+    static let escapeShortcutSummary = "Draw off: Control+Option+Escape. Open TomLens: Control+Option+O. Quit: Control+Option+Q."
+    static let openTomLensButtonTitle = "Open TomLens (Control+Option+O)"
+    static let quitTomLensButtonTitle = "Quit TomLens (Control+Option+Q)"
     static let permissionRevokedAfterUpdateNote = "If a permission shows revoked after an update, toggle TomLens off and on in System Settings, or click Reset."
     static let noWindowPickedLabel = "No window picked"
 

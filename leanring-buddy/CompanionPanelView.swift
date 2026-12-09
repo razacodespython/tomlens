@@ -43,7 +43,7 @@ struct CompanionPanelView: View {
                 .padding(.top, 4)
                 .padding(.horizontal, 16)
 
-            Button("Open TomLens") {
+            Button(TomLensStatusPresentation.openTomLensButtonTitle) {
                 NotificationCenter.default.post(name: .tomLensShowStatusWindow, object: nil)
             }
             .buttonStyle(.plain)
@@ -52,6 +52,23 @@ struct CompanionPanelView: View {
             .pointerCursor()
             .padding(.top, 6)
             .padding(.horizontal, 16)
+
+            Text(TomLensStatusPresentation.escapeShortcutSummary)
+                .font(.system(size: 11))
+                .foregroundColor(DS.Colors.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 4)
+                .padding(.horizontal, 16)
+            if let escapeShortcutRegistrationFailureMessage = companionManager.escapeShortcutRegistrationFailureMessage {
+                Text(escapeShortcutRegistrationFailureMessage)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(DS.Colors.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 2)
+                    .padding(.horizontal, 16)
+            }
 
             permissionsCopySection
                 .padding(.top, 16)
@@ -563,12 +580,12 @@ struct CompanionPanelView: View {
     private var footerSection: some View {
         HStack {
             Button(action: {
-                NSApp.terminate(nil)
+                companionManager.quitTomLens()
             }) {
                 HStack(spacing: 6) {
                     Image(systemName: "power")
                         .font(.system(size: 11, weight: .medium))
-                    Text("Quit TomLens")
+                    Text(TomLensStatusPresentation.quitTomLensButtonTitle)
                         .font(.system(size: 12, weight: .medium))
                 }
                 .foregroundColor(DS.Colors.textTertiary)

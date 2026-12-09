@@ -44,6 +44,8 @@ final class TomLensStatusWindowController {
         )
         window.title = "TomLens"
         window.isReleasedWhenClosed = false
+        // Above the ink overlay, so Draw off and the rest of this window stay clickable.
+        window.level = NSWindow.Level(rawValue: TomLensWindowLevelPolicy.statusWindow)
         window.contentView = hostingView
         window.center()
         return window
@@ -120,6 +122,16 @@ struct TomLensStatusView: View {
             .font(.callout)
             .foregroundStyle(companionManager.pushToTalkRegistrationFailureMessage == nil ? Color.secondary : Color.orange)
             .fixedSize(horizontal: false, vertical: true)
+            Text(TomLensStatusPresentation.escapeShortcutSummary)
+                .font(.callout)
+                .foregroundStyle(Color.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let escapeShortcutRegistrationFailureMessage = companionManager.escapeShortcutRegistrationFailureMessage {
+                Text(escapeShortcutRegistrationFailureMessage)
+                    .font(.callout)
+                    .foregroundStyle(Color.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Text(TomLensStatusPresentation.trustTitle)
                 .font(.caption)
                 .foregroundStyle(Color.secondary)

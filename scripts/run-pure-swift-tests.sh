@@ -24,6 +24,7 @@ pure_sources=(
   leanring-buddy/TomLensUpdatePolicy.swift
   leanring-buddy/TomLensMode.swift
   leanring-buddy/WindowInk.swift
+  leanring-buddy/TomLensEscapeShortcuts.swift
   leanring-buddy/TomSpeechVoicePolicy.swift
 )
 pure_tests=(
